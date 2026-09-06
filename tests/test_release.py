@@ -1,0 +1,95 @@
+from __future__ import annotations
+
+import importlib.util
+import json
+from pathlib import Path
+import shutil
+import tarfile
+import tempfile
+import tomllib
+import unittest
+
+from omarchy_skills import __version__
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("release_checker", ROOT / "scripts/release.py")
+release = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(release)
+
+
+class ReleaseTests(unittest.TestCase):
+    def test_source_contract(self):
+        result = release.check(ROOT)
+        self.assertEqual(result["errors"], [])
+        self.assertEqual(result["version"], __version__)
+
+    def test_machine_local_evidence_not_exported(self):
+        names = [p.relative_to(ROOT).as_posix() for p in release.public_files(ROOT)]
+        self.assertFalse(any(name.startswith(("plans/", "reports/", "artifacts/", "dist/")) for name in names))
+        self.assertFalse(any("__pycache__" in name or name.endswith(".pyc") for name in names))
+        self.assertIn("manifest.json", names)
+        self.assertIn("preview.png", names)
+
+    def test_reproducible_archive_and_refuse_overwrite(self):
+        with tempfile.TemporaryDirectory() as temp:
+            first = release.build(ROOT, Path(temp) / "first")
+            second = release.build(ROOT, Path(temp) / "second")
+            self.assertEqual(first["sha256"], second["sha256"])
+            stage = Path(first["sourceFolder"])
+            self.assertEqual(release.check(stage)["errors"], [])
+            with tarfile.open(first["archive"]) as archive:
+                for member in archive.getmembers():
+                    self.assertFalse(member.issym() or member.islnk())
+                    self.assertFalse(member.name.startswith("/"))
+                    self.assertNotIn("..", Path(member.name).parts)
+            with self.assertRaises(ValueError):
+                release.build(ROOT, Path(temp) / "first")
+
+    def test_symlink_directory_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "ui").symlink_to(ROOT / "ui", target_is_directory=True)
+            with self.assertRaises(ValueError):
+                release.public_files(root)
+
+    def test_version_mismatch_refused(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for path in release.public_files(ROOT):
+                destination = root / path.relative_to(ROOT)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, destination)
+            manifest = json.loads((root / "manifest.json").read_text())
+            manifest["version"] = "9.9.9"
+            (root / "manifest.json").write_text(json.dumps(manifest))
+            self.assertIn("Manifest, package and backend versions differ", release.check(root)["errors"])
+
+    def test_gui_only_has_no_public_cli(self):
+        for name in release.FORBIDDEN_CLI:
+            self.assertFalse((ROOT / name).exists(), name)
+        project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
+        self.assertFalse(project.get("scripts"))
+        self.assertFalse(project.get("gui-scripts"))
+        self.assertTrue((ROOT / "bin/skill-manager-backend").is_file())
+
+    def test_reintroduced_cli_is_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for path in release.public_files(ROOT):
+                destination = root / path.relative_to(ROOT)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, destination)
+            forbidden = root / "omarchy_skills/cli.py"
+            forbidden.write_text("# Removed entrypoint must not ship.\n")
+            self.assertIn("GUI-only release contains a removed CLI file: omarchy_skills/cli.py", release.check(root)["errors"])
+
+    def test_submission_is_unapproved_draft(self):
+        text = (ROOT / "marketplace/submission.md").read_text()
+        self.assertEqual(text.count("- [ ]"), 5)
+        self.assertNotIn("- [x]", text)
+        headings = [line for line in text.splitlines() if line.startswith("### ")]
+        self.assertEqual(headings, ["### Repository URL", "### Category", "### Tags", "### Suggest a missing tag", "### Maintainer notes", "### Submission checklist"])
+
+
+if __name__ == "__main__":
+    unittest.main()

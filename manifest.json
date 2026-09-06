@@ -1,0 +1,11 @@
+{
+  "schemaVersion": 1,
+  "id": "firstpick.skill-manager",
+  "name": "Skill Manager",
+  "version": "0.5.3",
+  "author": "Firstpick",
+  "license": "MIT",
+  "description": "Link unchanged local skills across Pi, OpenCode, Claude Code, Cursor, and Codex CLI, with compatibility warnings.",
+  "kinds": ["panel"],
+  "entryPoints": {"panel": "SkillManager.qml"}
+}

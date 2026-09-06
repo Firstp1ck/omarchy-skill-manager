@@ -1,0 +1,223 @@
+from __future__ import annotations
+
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SPEC = importlib.util.spec_from_file_location("qml_linter", ROOT / "scripts/lint_qml.py")
+linter = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(linter)
+
+
+class LayoutContractTests(unittest.TestCase):
+    def test_uses_the_reference_apps_native_controls(self):
+        button = (ROOT / "ui/ActionButton.qml").read_text()
+        field = (ROOT / "ui/Field.qml").read_text()
+        self.assertIn("NativeUi.Button", button)
+        self.assertIn("NativeUi.TextField", field)
+        self.assertNotIn("radius: 7", button + field)
+        main = (ROOT / "SkillManager.qml").read_text()
+        self.assertIn("border.color: Color.popups.border", main)
+        self.assertIn("radius: Style.cornerRadius", main)
+        self.assertIn("Style.space(1120)", main)
+
+    def test_browser_has_no_permanent_source_or_target_form(self):
+        browser = (ROOT / "ui/Browser.qml").read_text()
+        self.assertNotIn("Field {", browser)
+        self.assertNotIn("targetTools", browser)
+        self.assertNotIn("importPath", browser)
+        self.assertIn("showDetails", browser)
+        self.assertIn("!!modelData.errors", browser)
+        main = (ROOT / "SkillManager.qml").read_text()
+        self.assertIn("UI.Workspace", main)
+        self.assertIn("UI.ShareDialog", main)
+        self.assertIn('visible: root.dialog === "" && !root.preview', main)
+
+    def test_sharing_and_apply_are_separate_views(self):
+        share = (ROOT / "ui/ShareDialog.qml").read_text()
+        preview = (ROOT / "ui/Preview.qml").read_text()
+        self.assertIn("host.submitShare()", share)
+        self.assertNotIn("host.approve()", share)
+        self.assertIn("host.approve()", preview)
+        self.assertIn('view.host.token !== ""', preview)
+        self.assertIn("host.cancelDialog()", preview)
+
+    def test_original_name_linking_has_no_alias_form(self):
+        main = (ROOT / "SkillManager.qml").read_text()
+        sharing = (ROOT / "ui/ShareDialog.qml").read_text()
+        self.assertNotIn("aliasName", main + sharing)
+        self.assertIn("Original names are preserved", sharing)
+        self.assertIn("No skill content is copied or rewritten", sharing)
+        self.assertIn("changeRow.modelData.target", (ROOT / "ui/Preview.qml").read_text())
+
+    def test_source_actions_distinguish_linking_from_scanning(self):
+        main = (ROOT / "SkillManager.qml").read_text()
+        workspace = (ROOT / "ui/Workspace.qml").read_text()
+        share = (ROOT / "ui/ShareDialog.qml").read_text()
+        self.assertIn('text: "Link from path…"; enabled: !root.busy; onClicked: root.beginShare(true)', main)
+        self.assertIn('text: "Scope & sources"; primary: root.tab === 5', main)
+        self.assertIn('text: "Use scope and scan"', workspace)
+        self.assertIn("view.host.loadWorkspace(", workspace)
+        self.assertNotIn("requestPreview", workspace)
+        self.assertIn("it is not a link destination", workspace)
+        self.assertIn("not a collection", share)
+
+    def test_empty_search_does_not_claim_an_empty_catalog(self):
+        browser = (ROOT / "ui/Browser.qml").read_text()
+        empty = browser.split('text: view.host.busy ? "Loading skills…"', 1)[1]
+        self.assertIn('view.host.rows.length > 0 ? "No search results.', empty)
+        self.assertIn('view.host.tab === 1 ? "No catalog entries in this scope.', empty)
+        self.assertLess(empty.index("view.host.rows.length"), empty.index("view.host.tab === 1"))
+        self.assertNotIn("Your catalog is empty", browser)
+
+    def test_selection_labels_match_filtered_valid_selection(self):
+        main = (ROOT / "SkillManager.qml").read_text()
+        browser = (ROOT / "ui/Browser.qml").read_text()
+        self.assertIn('text: "Select results"', browser)
+        self.assertIn('text: "Clear selection"', browser)
+        self.assertIn("view.host.filtered.some(function(row) { return !row.errors || row.errors.length === 0 })", browser)
+        self.assertIn("Searching clears selection", browser)
+        select = main.split("function selectAll()", 1)[1].split("function showDetails", 1)[0]
+        self.assertIn("filtered.length", select)
+        self.assertIn("!row.errors || row.errors.length === 0", select)
+        self.assertIn("onTextEdited: { root.query = text; root.selected = ({}) }", main)
+        self.assertNotIn("selected · no changes applied", main)
+
+    def test_discovery_and_local_checks_do_not_claim_runtime_enablement(self):
+        main = (ROOT / "SkillManager.qml").read_text()
+        browser = (ROOT / "ui/Browser.qml").read_text()
+        self.assertIn("Found for: ", browser)
+        self.assertIn("not verified loading or compatibility", browser)
+        self.assertIn("Runtime compatibility has not been tested", main)
+        self.assertNotIn("Valid local skill.", main)
+        self.assertIn("not a list of enabled skills", browser)
+
+    def test_empty_ownership_label_does_not_hide_attention_states(self):
+        browser = (ROOT / "ui/Browser.qml").read_text()
+        self.assertIn('row.linkWarning ? String(row.modelData.link_integrity || "needs attention").toUpperCase()', browser)
+        self.assertIn('view.host.tab === 1 && !row.linked', browser)
+        self.assertIn('"NO MANAGED LINKS"', browser)
+        self.assertLess(browser.index('row.linkWarning ?'), browser.index('"NO MANAGED LINKS"'))
+
+    def test_link_markers_use_verified_targets_not_selection_or_discovery(self):
+        browser = (ROOT / "ui/Browser.qml").read_text()
+        self.assertIn('readonly property var linkedTools: modelData.linked_targets || []', browser)
+        self.assertIn('readonly property bool linked: linkedTools.length > 0', browser)
+        self.assertIn('StatusBadge { text: "LINKED"; visible: row.linked }', browser)
+        self.assertIn('activeFocus || linked ? Color.accent', browser)
+        self.assertIn('model: row.linkedTools', browser)
+        self.assertIn('model: row.problemTools', browser)
+        self.assertIn('Managed link to ', browser)
+        self.assertIn('· link needs attention', browser)
+        self.assertIn('row.linkedTools.indexOf(tool) < 0 && row.problemTools.indexOf(tool) < 0', browser)
+        self.assertIn('font.bold: row.linked', browser)
+
+    def test_link_badges_are_wrapping_noninteractive_status_labels(self):
+        badge = (ROOT / "ui/StatusBadge.qml").read_text()
+        browser = (ROOT / "ui/Browser.qml").read_text()
+        self.assertIn('Accessible.role: Accessible.StaticText', badge)
+        self.assertIn('border.color: tone', badge)
+        self.assertNotIn('MouseArea', badge)
+        self.assertNotIn('onClicked', badge)
+        self.assertIn('Flow {', browser)
+        self.assertIn('claude: "Claude Code"', browser)
+        self.assertIn('codex: "Codex CLI"', browser)
+
+    def test_library_explains_repairs_and_legacy_removal(self):
+        main = (ROOT / "SkillManager.qml").read_text()
+        self.assertIn('text: "Recheck links…"', main)
+        self.assertIn('root.hasLegacySelection ? "Review removal…" : "Unlink…"', main)
+        self.assertIn("deletes unchanged managed copies", main)
+        self.assertIn("Unlink removes all managed links", main)
+        self.assertIn("Source edits are already live", main)
+        self.assertIn('root.detailRow.mode === "copy" ? "Legacy copies for: "', main)
+
+    def test_preview_names_project_and_blocks_empty_apply(self):
+        preview = (ROOT / "ui/Preview.qml").read_text()
+        self.assertIn("view.host.displayPath(view.host.preview.project)", preview)
+        self.assertIn("planned path changes", preview)
+        self.assertIn('"Links to: "', preview)
+        self.assertIn("No changes are needed", preview)
+        self.assertIn('enabled: !view.host.busy && view.host.token !== "" && view.changeCount > 0', preview)
+        self.assertIn('readonly property int changeCount: host.preview ? host.preview.changes.length : 0', preview)
+        self.assertIn("view.host.approve()", preview)
+
+    def test_restriction_and_recovery_text_preserves_limits(self):
+        tools = (ROOT / "ui/Tools.qml").read_text()
+        self.assertIn("does not prove that a skill is disabled", tools)
+        self.assertIn("does not remove pre-existing restrictions", tools)
+        self.assertIn("not a general undo history", tools)
+        for operation in ("disable", "enable", "recover"):
+            self.assertIn(f'operation: "{operation}"', tools)
+
+    def test_live_link_risks_are_visible_before_preview(self):
+        share = (ROOT / "ui/ShareDialog.qml").read_text()
+        self.assertIn("Editing through a link edits the original too", share)
+        self.assertIn("even if you do not select them here", share)
+        self.assertIn("Original names are preserved", share)
+
+    def test_authoring_fields_explain_backend_constraints(self):
+        main = (ROOT / "SkillManager.qml").read_text()
+        self.assertIn("up to 64 characters", main)
+        self.assertIn("final folder name must match the skill name", main)
+        self.assertIn("folder must not already exist", main)
+        self.assertIn("This does not link it to any tools", main)
+        self.assertIn('text: "Skill folder or Markdown file path"', main)
+
+    def test_field_accessibility_uses_names_not_path_examples(self):
+        files = {
+            "SkillManager.qml": ["Search skills", "Skill name", "New directory path", "Description", "Skill folder or Markdown file path"],
+            "ui/Workspace.qml": ["Project directory", "Collection folder to scan"],
+            "ui/Tools.qml": ["Exact skill name"],
+            "ui/ShareDialog.qml": ["Original skill path"],
+        }
+        for name, labels in files.items():
+            text = (ROOT / name).read_text()
+            for label in labels:
+                with self.subTest(file=name, label=label):
+                    self.assertIn(f'Accessible.name: "{label}"', text)
+
+    def test_accessible_actions_and_selection_states(self):
+        button = (ROOT / "ui/ActionButton.qml").read_text()
+        share = (ROOT / "ui/ShareDialog.qml").read_text()
+        browser = (ROOT / "ui/Browser.qml").read_text()
+        self.assertIn("Accessible.onPressAction: if (root.enabled) root.clicked()", button)
+        self.assertIn("Accessible.role: Accessible.CheckBox", share)
+        self.assertIn("Accessible.checked: primary", share)
+        self.assertIn("Accessible.name: modelData.name", share)
+        self.assertIn("Accessible.onToggleAction: if (enabled) clicked()", share)
+        self.assertIn("Accessible.role: invalid ? Accessible.Button : Accessible.CheckBox", browser)
+        self.assertIn("Accessible.checkable: !invalid", browser)
+        self.assertIn("Accessible.onPressAction: view.host.pick(modelData, !chosen)", browser)
+
+    def test_cancelled_preview_does_not_leave_an_apply_prompt(self):
+        main = (ROOT / "SkillManager.qml").read_text()
+        cancel = main.split("function cancelDialog()", 1)[1].split("function sampleView", 1)[0]
+        self.assertIn("if (hadPreview)", cancel)
+        self.assertIn("Preview cancelled. No changes from this preview were applied.", cancel)
+        self.assertIn('backend.send({ action: "cancel" })', cancel)
+
+    def test_metadata_exception_requires_the_exact_verified_token(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "View.qml"
+            path.write_text("font.pixelSize: Style.font.body\n")
+            warning = 'Warning: View.qml:1:27: Member "body" not found on type "QObject" [missing-property]'
+            self.assertTrue(linter.known_metadata_warning(root, warning))
+            path.write_text("font.pixelSize: unrelated.body\n")
+            self.assertFalse(linter.known_metadata_warning(root, warning))
+            path.write_text("font.pixelSize: Style.font.nonexistent\n")
+            self.assertFalse(linter.known_metadata_warning(root, warning.replace('"body"', '"nonexistent"')))
+
+    def test_workspace_commits_only_after_successful_inventory(self):
+        main = (ROOT / "SkillManager.qml").read_text()
+        load = main.split("function loadWorkspace(", 1)[1].split("function refresh(", 1)[0]
+        self.assertNotIn("project = nextProject", load)
+        self.assertIn('root.project = result.project || ""', main)
+        self.assertIn("root.sourceRoot = root.requestedSource", main)
+
+
+if __name__ == "__main__":
+    unittest.main()

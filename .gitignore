@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+build/
+dist/
+.omarchy-skills/
+# Machine-local investigation and implementation evidence, not public source.
+plans/
+artifacts/
+reports/
+.pi/
