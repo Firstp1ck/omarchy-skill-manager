@@ -11,7 +11,7 @@ Discover local Agent Skills, share unchanged originals across coding environment
 
 ![SyncAgentSkills with sidebar navigation and a wide list of sample skills](preview.png)
 
-Omarchy panel with isolated sample skills. The ordinary desktop app uses the same shared views.
+Standalone desktop app with isolated sample skills. The Omarchy panel uses the same shared views.
 
 ## What you can do
 
