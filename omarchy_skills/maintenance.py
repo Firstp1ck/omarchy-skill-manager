@@ -20,7 +20,7 @@ class MaintenancePlan(storage.Plan):
         self.environ = None
         self.details = {}
         self.reconciliation = None
-        self._checks = 0
+        self.started = False
         self.observation_files = 0
         self.observation_bytes = 0
 
@@ -51,22 +51,64 @@ class MaintenancePlan(storage.Plan):
         return node
 
     def verify_roots(self):
-        super().verify_roots()
-        self.verify_routes()
-        if self.reconciliation is None:
-            if self._checks < 2:
-                self.verify_evidence()
-                self._checks += 1
-            else:
-                self.verify_retained_resources()
+        self.verify_evidence()
 
-    def verify_retained_resources(self):
-        changed = {change.path for change in self.changes}
-        for path, (node, identity, links) in self.evidence.items():
-            if path in changed or path == self.ctx.state / "transaction.json":
-                continue
-            if storage.entry_identity(path) != identity or snapshot(path, links=links) != node:
-                raise SkillError(f"Retained resource changed during maintenance: {path}")
+    def _verify_registry(self, *, own_parent=None):
+        registry = getattr(self, "registry", None)
+        if registry is None:
+            return
+        observed = environments.detect(self.ctx, instances=self.instances, environ=self.environ)
+        expected_data, observed_data = registry.as_dict(), observed.as_dict()
+
+        def account(before, after):
+            if isinstance(before, dict) and isinstance(after, dict):
+                if (own_parent is not None and before.get("kind") == after.get("kind") == "directory"
+                        and before.get("physical") == after.get("physical") == str(own_parent)
+                        and before.get("identity", [])[:3] == after.get("identity", [])[:3]):
+                    # Only this directory's stat metadata changes on our leaf write.
+                    # Its child inventory is independently compared below.
+                    after["identity"] = before["identity"]
+                for key in before.keys() & after.keys():
+                    account(before[key], after[key])
+            elif isinstance(before, list) and isinstance(after, list):
+                for left, right in zip(before, after):
+                    account(left, right)
+
+        account(expected_data, observed_data)
+        if expected_data != observed_data:
+            raise SkillError("Environment evidence changed; rebuild the maintenance preview")
+        self.registry = observed
+
+    def record_written(self, path, node, identity, *, links=False):
+        if storage.entry_identity(path) != identity or snapshot(path, links=links) != node:
+            raise SkillError(f"Entry changed during maintenance write: {path}")
+        updated = []
+        for directory, expected in self.dependency_guards:
+            actual = catalog._dependency_entries(directory)
+            target = list(expected)
+            if directory == path.parent:
+                target = [entry for entry in target if entry[0] != path.name]
+                target.extend(entry for entry in actual if entry[0] == path.name)
+                target.sort()
+            elif path.parent.is_relative_to(directory):
+                child = path.relative_to(directory).parts[0]
+                # A descendant write changes only that existing directory's mtime.
+                current = {entry[0]: entry for entry in actual}
+                target = [(*entry[:4], current[child][4], *entry[5:])
+                          if entry[0] == child and child in current and current[child][:4] == entry[:4]
+                          else entry for entry in target]
+            if tuple(target) != actual:
+                raise SkillError(f"Adapter dependency inventory changed: {directory}")
+            updated.append((directory, actual))
+        self.dependency_guards = updated
+        self._verify_registry(own_parent=path.parent)
+        if path in self.evidence or path == self.ctx.state / "transaction.json":
+            self.evidence[path] = (node, identity, links)
+        self.guards = [(entry, digest(node) if entry == path else expected, mode)
+                       for entry, expected, mode in self.guards]
+        self.entry_guards = [(entry, identity if entry == path else expected)
+                             for entry, expected in getattr(self, "entry_guards", [])]
+        self.record_created_routes(path)
 
     def verify_routes(self):
         for parent, identity in self.routes.items():
@@ -81,13 +123,11 @@ class MaintenancePlan(storage.Plan):
     def verify_evidence(self):
         super().verify_roots()
         self.verify_routes()
-        registry = getattr(self, "registry", None)
-        if registry is not None:
-            environments.guard_snapshot(registry, environments.detect(
-                self.ctx, instances=self.instances, environ=self.environ))
+        self._verify_registry()
         for path, (node, identity, links) in self.evidence.items():
             if storage.entry_identity(path) != identity or snapshot(path, links=links) != node:
-                raise SkillError(f"Entry changed since preview: {path}")
+                label = "Retained resource changed during maintenance" if self.started else "Entry changed since preview"
+                raise SkillError(f"{label}: {path}")
         for path, expected, mode in self.guards:
             if digest(storage.guarded_snapshot(path, mode)) != expected:
                 raise SkillError(f"Source or state changed since preview: {path}")
@@ -103,15 +143,26 @@ class MaintenancePlan(storage.Plan):
             if catalog._dependency_entries(directory) != expected:
                 raise SkillError(f"Adapter dependency inventory changed: {directory}")
 
+    def guard_directory_backups(self, record):
+        base = self.ctx.state / "adapters"
+        for move in record.get("directory_moves", []):
+            path = Path(move["path"])
+            if path == base or path.is_relative_to(base):
+                # Backup retirement is destructive too. Never remove a new reader
+                # which explicitly routed through our private recovery backup.
+                remaining = [change for change in getattr(self, "adapter_removals", [])
+                             if storage.entry_identity(change.path) == change.before_identity]
+                catalog._adapter_dependencies(self, Path(move["backup"]), removals=remaining)
+
+    def begin_writes(self):
+        self.started = True
+
     def verify_written(self, written):
         self.verify_retained(written)
 
     def verify_retained(self, written):
-        super().verify_roots()
-        self.verify_routes()
+        self.verify_evidence()
         for path, (node, identity, links) in {**self.evidence, **written}.items():
-            if path == self.ctx.state / "transaction.json":
-                continue
             if storage.entry_identity(path) != identity or snapshot(path, links=links) != node:
                 raise SkillError(f"Entry changed during reconciliation: {path}")
 
@@ -302,7 +353,62 @@ def _release_conflicts(plan, data, conflicts):
     return corrections
 
 
+def _guard_adapter_restorations(plan, original, *, restoration=None):
+    """Exclude only unchanged, owned links this restoration actually removes."""
+    state_path = plan.ctx.state / "state.json"
+    state_nodes = [plan.observe(state_path, links=False)]
+    for item in original["changes"]:
+        if item["path"] == str(state_path):
+            state_nodes.extend((item["before"], item["after"]))
+    adapters, owned, instances = set(), {}, {}
+    for node in state_nodes:
+        data = _decode(plan.ctx, node)
+        if data is None:
+            continue
+        if data["version"] == 2:
+            for value in data["instances"].values():
+                spec = catalog.spec_from_dict(value)
+                if spec.instance_id in instances and instances[spec.instance_id] != spec:
+                    raise SkillError("Recovery has conflicting reader instances; repair retained catalog evidence")
+                instances[spec.instance_id] = spec
+            for deployment in data["deployments"].values():
+                owned.setdefault(Path(deployment["path"]), set()).add(deployment["hash"])
+            adapters.update(Path(source["adapter"]["path"]) for source in data["sources"].values() if source["adapter"])
+        else:
+            for name, value in data["skills"].items():
+                for tool, expected in value["targets"].items():
+                    # Recovery owns recorded physical entries even if a client
+                    # root now points elsewhere; never redirect it through that root.
+                    path = storage._recovery_path(value.get("destinations", {}).get(tool, str(plan.ctx.target(tool) / name)))
+                    owned.setdefault(path, set()).add(expected)
+                if value.get("mode") == "link" and value["source_kind"] == "standalone":
+                    adapters.add(plan.ctx.state / "adapters" / name)
+    base = plan.ctx.state / "adapters"
+    for item in original["changes"]:
+        path = Path(item["path"])
+        if path.is_relative_to(base) and path != base:
+            adapters.add(base / path.relative_to(base).parts[0])
+        elif path == base:
+            for node in (item["before"], item["after"]):
+                if node and node["kind"] == "dir":
+                    adapters.update(base / name for name in node["entries"])
+    plan.instances = tuple(instances.values())
+    overlay = {change.path: change.after for change in plan.changes}
+    if restoration is not None:
+        overlay.update({Path(item["path"]): item["after"] for item in restoration["changes"]
+                        if item["before"] is not None})
+    removals = [change for change in plan.changes if change.after is None and change.before
+                and change.before["kind"] == "symlink" and change.links
+                and digest(change.before) in owned.get(change.path, set())]
+    plan.adapter_removals = removals
+    for adapter in sorted(adapters):
+        if any(adapter == path or adapter.is_relative_to(path) or path.is_relative_to(adapter)
+               for path in overlay):
+            catalog._adapter_dependencies(plan, adapter, removals=removals)
+
+
 def _prepare_evidence(plan):
+    storage.prepare_directory_moves(plan, storage.reconciliation_record(plan))
     path, node = storage.reconciliation_evidence(plan.ctx, storage.reconciliation_record(plan))
     current = storage.check_reconciliation_evidence(path, node)
     observed = plan.observe(path, links=False)
@@ -367,15 +473,31 @@ def reconcile(ctx: Context, dispositions=None):
                     "ownershipCorrections": corrections, "requiredDispositions": missing,
                     "ready": not missing, "preservedPaths": sorted(map(str, conflicts))}
     plan.reconciliation = {"original": node, "dispositions": dict(dispositions)}
+    _guard_adapter_restorations(plan, record)
     return _prepare_evidence(plan)
 
 
 def _resume(plan, record):
     overlay = {}
+    moves = {}
+    for move in storage._directory_moves(record, plan.ctx):
+        backup = Path(move["backup"])
+        node = plan.observe(backup, links=True)
+        item = next(item for item in record["changes"] if item["path"] == move["path"])
+        if node is not None and (node != item["before"] or storage.entry_identity(backup) != tuple(move["identity"])):
+            raise SkillError(f"Directory recovery backup changed: {backup}; preserve evidence for manual repair")
+        moves[move["path"]] = (move, node)
     for item in record["changes"]:
         path = Path(item["path"])
         current = plan.observe(path, links=item.get("links", False))
-        if current not in (item["before"], item["after"]):
+        moved = False
+        if item["path"] in moves:
+            move, backup_node = moves[item["path"]]
+            moved = backup_node is not None
+            if ((moved and current not in (None, item["after"]))
+                    or (not moved and (current != item["before"] or storage.entry_identity(path) != tuple(move["identity"])))):
+                raise SkillError(f"Directory recovery route changed: {path}; preserve evidence for manual repair")
+        if current not in (item["before"], item["after"]) and not (moved and current is None):
             raise SkillError(f"Reconciliation interrupted with new edits at {path}; preserve journal and manually restore one recorded state before resuming")
         overlay[path] = item["after"]
         plan.add(path, item["after"], "resume interrupted reconciliation", links=item.get("links", False))
@@ -383,6 +505,8 @@ def _resume(plan, record):
     current = plan.observe(state_path, links=False)
     _consistent(plan, _decode(plan.ctx, overlay.get(state_path, current)), overlay)
     plan.reconciliation = record
+    _guard_adapter_restorations(plan, json.loads(node_bytes(record["original"])), restoration=record)
+    plan.guard_directory_backups(record)
     plan.details = {"ready": True, "resuming": True, "requiredDispositions": [],
                     "preservedPaths": sorted(record["dispositions"])}
     return _prepare_evidence(plan)

@@ -5,6 +5,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import shutil
 import uuid
 from contextlib import contextmanager
@@ -155,6 +156,12 @@ class Plan:
     def verify_written(self, written: dict) -> None:
         """Optional final resource verification after our writes, before commit."""
 
+    def begin_writes(self) -> None:
+        """Switch optional observation guards to transaction progress."""
+
+    def record_written(self, path: Path, node: dict | None, identity, *, links=False) -> None:
+        """Account for a verified transaction write in optional live guards."""
+
     def preview(self) -> dict:
         return {"title": self.title, "scope": self.ctx.scope,
                 "project": str(self.ctx.project) if self.ctx.project else None,
@@ -187,6 +194,12 @@ def _journal(ctx: Context, record: dict) -> None:
     replace(ctx.state / "transaction.json", json_node(record))
 
 
+def _plan_journal(plan, record):
+    _journal(plan.ctx, record)
+    path = plan.ctx.state / "transaction.json"
+    plan.record_written(path, json_node(record), entry_identity(path))
+
+
 def _pending(ctx: Context) -> dict | None:
     path = ctx.state / "transaction.json"
     no_links(path)
@@ -216,9 +229,10 @@ def apply(plan: Plan) -> dict:
         _validated_v1_changes(record, plan.ctx)
         if len(node_bytes(json_node(record))) > MAX_BYTES * 40:
             raise SkillError("Transaction journal would exceed the recovery read limit")
-        _journal(plan.ctx, record)
+        plan.begin_writes()
         applied: list[tuple[Change, tuple[int, int] | None]] = []
         try:
+            _plan_journal(plan, record)
             for change in plan.changes:
                 plan.verify_roots()
                 change.verify_before()
@@ -229,11 +243,12 @@ def apply(plan: Plan) -> dict:
                 else:
                     replace(change.path, change.after)
                 applied[-1] = (change, entry_identity(change.path))
+                plan.record_written(change.path, change.after, applied[-1][1], links=change.links)
             plan.verify_roots()
             plan.verify_written({change.path: (change.after, identity, change.links)
                                  for change, identity in applied})
             record["status"] = "committed"
-            _journal(plan.ctx, record)
+            _plan_journal(plan, record)
         except BaseException as exc:
             failures = []
             for change, written_identity in reversed(applied):
@@ -368,8 +383,9 @@ def _recovery_changes(record: dict, ctx: Context) -> list[dict]:
         raise _InvalidRecovery("invalid-changes", "Recovery changes must be a bounded list")
     paths: set[Path] = set()
     for item in changes:
-        if not isinstance(item, dict) or not {"path", "before", "after", "reason"} <= item.keys():
-            raise _InvalidRecovery("invalid-change", "Recovery change is missing required fields")
+        if (not isinstance(item, dict) or not {"path", "before", "after", "reason"} <= item.keys()
+                or set(item) - {"path", "before", "after", "reason", "links"}):
+            raise _InvalidRecovery("invalid-change", "Recovery change has missing or unsupported fields")
         path = _recovery_path(item["path"])
         if path in paths:
             raise _InvalidRecovery("overlapping-paths", "Recovery paths overlap or are duplicated", str(path))
@@ -602,10 +618,11 @@ def maintenance_record(ctx: Context, node: dict | None) -> dict | None:
             raise ValueError("unknown journal status")
         if record["version"] == 1:
             if record["status"] in ("committed", "rolled-back"):
+                _validated_v1_changes(record, ctx)
                 return None
             _maintenance_v1(record, ctx)
         elif record["version"] == 2:
-            if set(record) != {"version", "status", "state", "scope", "changes", "original", "dispositions", "kind"}:
+            if set(record) - {"directory_moves"} != {"version", "status", "state", "scope", "changes", "original", "dispositions", "kind"}:
                 raise ValueError("invalid reconciliation fields")
             if record["kind"] != "reconciliation" or record["status"] != "applying":
                 raise ValueError("unsupported reconciliation kind/status")
@@ -628,11 +645,41 @@ def maintenance_record(ctx: Context, node: dict | None) -> dict | None:
             allowed = original_paths | {str(ctx.state / "state.json")}
             if any(item["path"] not in allowed or item["path"] in choices for item in record["changes"]):
                 raise ValueError("reconciliation writes outside original evidence/catalog")
+            _directory_moves(record, ctx)
         else:
             raise ValueError("unsupported journal version")
         return record if record["status"] in ("applying", "needs-recovery") else None
     except (ValueError, TypeError, KeyError, AttributeError, RecursionError, SkillError) as exc:
         raise SkillError("Invalid maintenance journal; preserve evidence and repair it before retrying") from exc
+
+
+def _directory_moves(record, ctx):
+    """Validate progress before any backup/destination inspection."""
+    moves = record.get("directory_moves", [])
+    if not isinstance(moves, list) or len(moves) > MAX_FILES:
+        raise ValueError("invalid directory move progress")
+    changes = {item["path"]: item for item in record["changes"]}
+    backup_changes = []
+    seen = set()
+    for move in moves:
+        if not isinstance(move, dict) or set(move) != {"path", "backup", "identity"}:
+            raise ValueError("invalid directory move fields")
+        path, backup = _recovery_path(move["path"]), _recovery_path(move["backup"])
+        item = changes.get(str(path))
+        if (item is None or item["before"] is None
+                or not (item["before"]["kind"] == "dir" or item["after"] is not None and item["after"]["kind"] == "dir")
+                or backup.parent != path.parent
+                or not re.fullmatch(r"\.omarchy-skills-recovery-[0-9a-f]{32}", backup.name)
+                or str(path) in seen or str(backup) in seen):
+            raise ValueError("invalid directory move route")
+        identity = move["identity"]
+        if not isinstance(identity, list) or len(identity) != 2 or any(type(value) is not int or value < 0 for value in identity):
+            raise ValueError("invalid directory move identity")
+        backup_changes.append({**item, "path": str(backup)})
+        seen.update((str(path), str(backup)))
+    if moves:
+        _recovery_changes({"changes": [*record["changes"], *backup_changes]}, ctx)
+    return moves
 
 
 def reconciliation_record(plan: Plan) -> dict:
@@ -646,8 +693,10 @@ def reconciliation_record(plan: Plan) -> dict:
 
 
 def reconciliation_evidence(ctx: Context, record: dict) -> tuple[Path, dict]:
-    node = json_node(record)
-    maintenance_record(ctx, node)
+    maintenance_record(ctx, json_node(record))
+    # Approval is immutable; directory rename progress belongs only to the active
+    # journal/completed wrapper and never changes the retained approval hash.
+    node = json_node({key: value for key, value in record.items() if key != "directory_moves"})
     name = hashlib.sha256(node_bytes(node)).hexdigest() + ".json"
     return ctx.state / "recovery-evidence" / name, node
 
@@ -666,12 +715,70 @@ def check_reconciliation_evidence(path: Path, expected: dict) -> dict | None:
     return current
 
 
+def prepare_directory_moves(plan, record):
+    """Approve bounded, absent sibling routes before persisting any evidence."""
+    moves = list(record.get("directory_moves", []))
+    existing = {item["path"] for item in moves}
+    prepared = {}
+    for change in plan.changes:
+        if (str(change.path) not in existing and change.before is not None
+                and (change.before["kind"] == "dir" or change.after is not None and change.after["kind"] == "dir")):
+            backup = change.path.parent / (".omarchy-skills-recovery-" + uuid.uuid4().hex)
+            move = {"path": str(change.path), "backup": str(backup), "identity": list(change.before_identity)}
+            prepared[change.path] = move
+            moves.append(move)
+    prospective = {**record, "directory_moves": moves}
+    maintenance_record(plan.ctx, json_node(prospective))
+    original = json.loads(node_bytes(record["original"]), object_pairs_hook=_recovery_object)
+    completed = {**original, "status": "rolled-back", "maintenance": prospective}
+    if len(node_bytes(json_node(completed))) > MAX_BYTES * 40:
+        raise SkillError("Completed directory recovery would exceed the recovery read limit")
+    for move in prepared.values():
+        backup = Path(move["backup"])
+        if plan.observe(backup, links=True) is not None:
+            raise SkillError(f"Recovery backup already exists: {backup}")
+    plan.prepared_directory_moves = prepared
+
+
+def _sync_directory(path):
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _replace_reconciliation_directory(plan, change, record):
+    move = next((item for item in record.get("directory_moves", []) if item["path"] == str(change.path)), None)
+    if (move is None and change.before is not None
+            and (change.before["kind"] == "dir" or change.after is not None and change.after["kind"] == "dir")):
+        move = plan.prepared_directory_moves[change.path]
+        record.setdefault("directory_moves", []).append(move)
+        maintenance_record(plan.ctx, json_node(record))
+        _plan_journal(plan, record)
+    if move is not None:
+        backup = Path(move["backup"])
+        if not exists(backup):
+            plan.verify_roots()
+            change.verify_before()
+            if entry_identity(change.path) != tuple(move["identity"]):
+                raise SkillError(f"Directory move identity changed: {change.path}")
+            os.rename(change.path, backup)
+            _sync_directory(change.path.parent)
+            plan.record_written(backup, change.before, entry_identity(backup), links=change.links)
+            plan.record_written(change.path, None, None, links=change.links)
+        elif snapshot(change.path, links=change.links) is not None:
+            raise SkillError(f"Directory move destination changed: {change.path}")
+    plan.verify_roots()
+    replace(change.path, change.after, links=change.links)
+
+
 def apply_reconciliation(plan: Plan) -> dict:
     """Apply an approved maintenance plan under the existing filesystem lock.
 
     A failure deliberately keeps the forward journal pending. Each write can be
-    resumed from only its recorded before/after state, and catalog consistency
-    is checked again by the maintenance builder before a resumed confirmation.
+    resumed from its recorded before/after state or a proven directory move.
+    The maintenance builder rechecks catalog consistency before resumption.
     """
     if not plan.details.get("ready"):
         raise SkillError("Choose preserve-external explicitly for every recovery conflict")
@@ -689,17 +796,29 @@ def apply_reconciliation(plan: Plan) -> dict:
             raise SkillError("Completed reconciliation would exceed the recovery read limit")
         if check_reconciliation_evidence(evidence_path, evidence_node) is None:
             replace(evidence_path, evidence_node)
-            plan.record_created_routes(evidence_path)
+            plan.record_written(evidence_path, evidence_node, entry_identity(evidence_path))
         evidence_identity = entry_identity(evidence_path)
-        _journal(plan.ctx, record)
+        plan.begin_writes()
+        _plan_journal(plan, record)
         written = {evidence_path: (evidence_node, evidence_identity, False)}
         for change in plan.changes:
             plan.verify_roots()
             change.verify_before()
-            replace(change.path, change.after, links=change.links)
-            plan.record_created_routes(change.path)
+            _replace_reconciliation_directory(plan, change, record)
+            plan.record_written(change.path, change.after, entry_identity(change.path), links=change.links)
             written[change.path] = (change.after, entry_identity(change.path), change.links)
         plan.verify_retained(written)
+        plan.guard_directory_backups(record)
+        plan.verify_retained(written)
         check_reconciliation_evidence(evidence_path, evidence_node)
-        _journal(plan.ctx, completed)
+        completed["maintenance"] = record
+        _validated_v1_changes(completed, plan.ctx)
+        _plan_journal(plan, completed)
+        # Cleanup follows finalization. An interruption here leaves only a
+        # recorded redundant backup, never a partially removed live destination.
+        for move in record.get("directory_moves", []):
+            backup = Path(move["backup"])
+            before = next(item["before"] for item in record["changes"] if item["path"] == move["path"])
+            if entry_identity(backup) == tuple(move["identity"]) and snapshot(backup, links=True) == before:
+                replace(backup, None, links=True)
     return {"status": "reconciled", **plan.preview()}

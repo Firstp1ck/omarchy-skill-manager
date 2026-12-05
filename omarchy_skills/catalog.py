@@ -802,9 +802,17 @@ def inventory(ctx, extra=None, *, instances=(), environ=None):
     return discovered
 
 
-def _adapter_dependencies(plan, adapter):
+def _adapter_dependencies(plan, adapter, *, removals=()):
+    """Guard known readers; callers establish ownership of exact removed links."""
     registry = envs.detect(plan.ctx, instances=plan.instances, environ=plan.environ)
+    if getattr(plan, "registry", None) is not None:
+        envs.guard_snapshot(plan.registry, registry)
     plan.registry = registry
+    excluded = {change.path: change for change in removals}
+    for change in excluded.values():
+        if change.after is not None or not change.links or change.before is None or change.before["kind"] != "symlink":
+            raise SkillError("Adapter scan exclusions require exact owned link removals")
+        change.verify_before()
     count = 0
     visited = set()
     def visit(path, depth=0):
@@ -812,6 +820,9 @@ def _adapter_dependencies(plan, adapter):
         count += 1
         if count > 10000 or depth > 32:
             raise SkillError("Adapter dependency scan incomplete; use narrower configured roots before retirement")
+        if path in excluded:
+            excluded[path].verify_before()
+            return
         if path.is_symlink():
             _adapter_dependency_route(plan, path, adapter)
             return

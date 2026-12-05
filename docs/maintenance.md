@@ -59,13 +59,15 @@ After reviewing every conflict, request a new preview with the exact choices:
 
 Apply that new token. Unchanged journal entries restore their recorded pre-transaction nodes, including partially missing entries. Conflicted entries remain untouched. The resulting catalog releases conflicted deployment ownership, changes corresponding v2 bindings to `inherit`/`detached`, and releases whole-file restriction records for preserved settings. Preserved drift is never adopted as manager ownership. Unchanged owned deployments, adapters, legacy copies and restriction chains must agree with the resulting catalog.
 
+Before changing or removing an adapter, initial and resumed previews scan known configured readers, including links through adapter children. Only exact unchanged owned deployment links scheduled for removal are excluded. Borrowed readers must be removed by their owner; reconciliation never adopts or deletes them. Reader inventory, registry and source-route guards remain active before destructive writes and finalization. Only verified mutations by this transaction update those observations.
+
 Reconciliation refuses a conflicting catalog, an unreadable path, retained unrelated ownership drift or a conflicted adapter with retained deployments. The error identifies the resource requiring repair. Restore a recorded compatible node or use an explicit supported retirement flow before requesting another preview. A conflicted legacy adapter/library requires manual repair. Reconciliation cannot safely invent a replacement catalog or change an original source to fit corrupted metadata.
 
 Successful reconciliation returns `status: reconciled`. It preserves the original journal file bytes and mode inside the completed evidence. No force-clear operation exists.
 
 ## Interrupted reconciliation
 
-Before restorative writes, storage persists the full version-2 envelope in a private append-only evidence file, then replaces the active transaction journal with the same envelope:
+Before restorative writes, storage persists the version-2 approval envelope in a private append-only evidence file, then replaces the active transaction journal with that envelope:
 
 ```text
 version: 2
@@ -77,15 +79,25 @@ changes: bounded filesystem before/after records
 dispositions: exact approved preserved paths
 ```
 
-`evidencePath` is `<selected state>/recovery-evidence/<sha256>.json`. The hash covers the exact serialized envelope bytes, including the full original journal node and approved dispositions. The payload does not contain its own evidence path. The parent directory must be owned by the current user with mode 0700, and the file has mode 0600. An existing hash path must have the exact expected bytes, mode and owner. A different file, symlink, special entry or changed identity refuses; storage never overwrites it. A resumed preview captures the retained artifact identity again.
+`evidencePath` is `<selected state>/recovery-evidence/<sha256>.json`. The hash covers the exact serialized approval envelope bytes, including the full original journal node and approved dispositions. Mutable `directory_moves` progress is excluded from this artifact and its hash. The payload does not contain its own evidence path. The parent directory must be owned by the current user with mode 0700, and the file has mode 0600. An existing hash path must have the exact expected bytes, mode and owner. A different file, symlink, special entry or changed identity refuses; storage never overwrites it. A resumed preview captures the retained artifact identity again.
 
 The evidence file survives later ordinary transactions that replace `transaction.json`. Interruption before or during evidence persistence leaves the original pending journal recoverable; retry reuses the exact retained record. This unit does not delete retained evidence automatically.
 
 This envelope is specific to filesystem reconciliation. It accepts no external writer steps or arbitrary paths. It keeps normal writes blocked. The v1 recovery inspector reports the unsupported version conservatively, while maintenance availability recognizes a valid resumable reconciliation.
 
-Request `reconcile` again to preview resumption. Each pending write must still equal its recorded before or after node. Apply rechecks identities under lock and finishes the same approved target state. New edits to a pending write path refuse with manual repair guidance. Recorded preservation choices remain unchanged; the resumed preview reports `resuming: true` and `preservedPaths`.
+Request `reconcile` again to preview resumption. Each pending write must still equal its recorded before or after node, except for a missing destination proven by the directory-move protocol below. Apply rechecks identities under lock and finishes the same approved target state. New edits to a pending write path refuse with manual repair guidance. Recorded preservation choices remain unchanged; the resumed preview reports `resuming: true` and `preservedPaths`.
 
-Only after written and retained resources agree does storage replace the active envelope with a completed v1 `rolled-back` wrapper. That wrapper retains the original fields and the full envelope under `maintenance`, including the exact original file node. Another interrupted write cannot erase the original evidence.
+Directory replacement uses a journaled sibling backup instead of recursively removing the live directory. Preview reserves an absent `.omarchy-skills-recovery-<32 hex digits>` path beside each affected entry and validates its scope, nonoverlap and aggregate bounds before evidence persistence. Before moving the existing entry, the active journal adds a bounded `directory_moves` list. Each item contains exactly `path`, `backup` and `identity`, where identity is the existing entry's device and inode. Storage then renames that entry to its backup, syncs the parent, and installs the recorded target.
+
+On resume, a missing destination is accepted only when the recorded backup has the exact approved before node and original inode. Before the first rename, the unchanged original destination and absent backup are also resumable. After installation, the exact after node and intact backup are resumable. Edited, partial, replaced or missing backups and unrelated destination nodes refuse. File or symlink entries being replaced by a directory use the same protocol. Backups remain guarded through finalization, including known readers that point directly through an adapter backup.
+
+After durable completion, storage removes only unchanged recorded backups. A process interruption after completion may leave redundant sibling backups listed in the completed wrapper. They do not block ordinary writes or authorize later automatic cleanup. Preserve them when their ownership or contents are uncertain. The immutable original journal and approval artifact remain available separately.
+
+Existing v2 envelopes without `directory_moves` remain supported with their original exact before/after checks. An older interrupted directory replacement that already lost its destination has no move proof; it still requires manual restoration of one recorded state. New progress is never invented for an already missing destination. Earlier maintenance implementations may refuse the extended envelope and completed wrapper; use this coordinator to finish it. Both forms remain blocked by the actual v0.5.3 writer while pending.
+
+Every change in an active envelope or completed wrapper accepts only `path`, `before`, `after`, `reason` and optional boolean `links`. Unknown per-change fields, including external writer steps, refuse before destination inspection or evidence persistence. Backup progress has its own exact allowlist and can only refer to an approved filesystem change.
+
+Only after written and retained resources agree does storage replace the active envelope with a completed v1 `rolled-back` wrapper. That wrapper retains the original fields and the full envelope under `maintenance`, including the exact original file node and any directory-move progress. Another interrupted write cannot erase the original evidence.
 
 Compatibility is tested against the exact v0.5.3 storage source retained in `tests/fixtures/storage_v053.py`. Its pending check blocks actual writes with an active v2 envelope, and its recovery builder refuses version 2. Its pre-existing empty-plan path returns unchanged before checking pending state, but writes nothing and cannot clear the journal. Completed wrappers remain readable by v1 recovery inspection. A schema-v2 catalog continues to be rejected by the older catalog loader.
 
@@ -95,7 +107,7 @@ Request `operation: prepare-downgrade`, review its exact removals and metadata r
 
 Downgrade verifies every retained v1 deployment, adapter, library copy and restriction against its saved compatible state and current manager ownership. An equivalent borrowed replacement is never adopted. Linked original definitions and resources must still match their saved fingerprint. Saved policy records must be unchanged, their whole-file backup chains valid, and current settings must match the final recorded hash. Unsupported restrictions, intervening changes, missing saved resources and nonrepresentable state refuse. Detached v1 deployments must be restored explicitly before downgrade; restoring metadata alone is insufficient.
 
-The preview removes unchanged v2-only owned links and eligible adapters, retires v2-only registration metadata, and restores the exact saved v1 catalog bytes and mode. Original sources, borrowed entries and legacy copies are not deleted or converted. Adapter retirement captures configured-reader evidence and rejects changes before writes, including a newly detected client that can borrow the adapter. Retained resources are checked again during writes and before the transaction commits. Failure uses the existing guarded rollback and pending recovery journal.
+The preview removes unchanged v2-only owned links and eligible adapters, retires v2-only registration metadata, and restores the exact saved v1 catalog bytes and mode. Original sources, borrowed entries and legacy copies are not deleted or converted. Adapter retirement captures configured-reader evidence and rejects changes before writes, including a newly detected client that can borrow the adapter. Retained resources, reader inventories, registry evidence and captured source routes are checked again before destructive writes and final commit. Only exact verified writes by this transaction update the relevant observations. Failure uses the existing guarded rollback and pending recovery journal.
 
 A v2-only adapter with active links currently requires explicit cleanup first:
 
