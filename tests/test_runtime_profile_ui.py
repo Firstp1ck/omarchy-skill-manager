@@ -185,6 +185,35 @@ class RuntimeProfileUITests(unittest.TestCase):
         self.choose_context(window, "omp")
         self.assertFalse(self.js("editor.inspected"))
 
+    def test_keyboard_profile_menu_and_text_edits_never_implicitly_inspect(self):
+        def type_ascii(text):
+            for character in text:
+                QTest.keyClick(window, Qt.Key(ord(character.upper())))
+
+        window, content, backend = self.window()
+        self.begin(window, content)
+        scope = self.item(window, "runtimeScope")
+        scope.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key.Key_Space)
+        self.screenshots(window, content, "fixture-profile-menu")
+        QTest.keyClick(window, Qt.Key.Key_Escape)
+        self.assertEqual(content.property("dialog"), "runtime-profile")
+        scope.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key.Key_Down)
+        self.assertEqual(self.js("editor.scope"), "model")
+        provider = self.item(window, "runtimeProvider")
+        provider.forceActiveFocus(); type_ascii("openai")
+        model = self.item(window, "runtimeModelId")
+        model.forceActiveFocus(); type_ascii("gpt-fixture")
+        self.assertEqual([r["action"] for r in self.requests()], ["list"])
+        self.inspect(window, backend)
+        self.assertEqual(self.requests()[-1]["profile"], {"scope": "model", "provider": "openai", "modelId": "gpt-fixture"})
+        model.forceActiveFocus()
+        QTest.keyClick(window, Qt.Key.Key_A, Qt.KeyboardModifier.ControlModifier)
+        type_ascii("other-model")
+        self.assertFalse(self.js("editor.inspected"))
+        self.assertEqual(len(self.requests()), 2)
+
     def test_whole_value_preservation_confirmations_zero_file_approval_and_back(self):
         window, content, backend = self.window()
         self.begin(window, content); self.inspect(window, backend)
