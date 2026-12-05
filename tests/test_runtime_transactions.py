@@ -13,7 +13,7 @@ import unittest
 from unittest.mock import patch
 
 from test_runtime_profiles import NODE, PACKAGE, defaults
-from omarchy_skills import activation, catalog, storage, runtime_transactions as tx
+from omarchy_skills import activation, catalog, native_qualification, storage, runtime_transactions as tx
 from omarchy_skills.common import Context, SkillError, file_node, json_node, snapshot, symlink_node
 from omarchy_skills.environments import Client, InstanceSpec, Scope
 from omarchy_skills.runtime_profiles import Profile, RuntimeBridge, RuntimeProfileError
@@ -102,6 +102,112 @@ class RuntimeTransactionTests(unittest.TestCase):
         self.link.unlink()
         self.assertFalse(storage.recovery_status(self.ctx)["writes_blocked"])
         self.assertIsNone(storage.maintenance_record(self.ctx, snapshot(self.ctx.state / "transaction.json")))
+
+    def test_forward_refuses_evidence_whose_unmodified_restoration_exceeds_journal_bound(self):
+        path = self.home / "large-file"
+        path.write_bytes(b"A" * 716800)
+        plan = storage.Plan(self.ctx)
+        plan.add(path, file_node(b"B" * 716800), "replace regular file")
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(SkillError, "recovery.*limit"):
+            self.operation(plan=plan)
+        self.assertEqual(snapshot(self.home, links=True), before)
+
+    def test_accepted_near_limit_replacement_can_restore_after_actual_utility_save(self):
+        path = self.home / "near-limit-file"
+        path.write_bytes(b"A" * 563200)
+        plan = storage.Plan(self.ctx)
+        plan.add(path, file_node(b"B" * 563200), "replace regular file")
+        self.crash(self.operation(plan=plan), lambda r: r["progress"]["external"] == "saved")
+        self.assertEqual(path.read_bytes(), b"B" * 563200)
+        recovery = tx.recovery_preview(self.ctx, self.bridge, field_disposition="restore-before")
+        self.assertLess(len(tx.node_bytes(json_node(recovery.record))), tx.MAX_JOURNAL)
+        tx.recovery_apply(recovery, self.bridge)
+        self.assertEqual(path.read_bytes(), b"A" * 563200)
+        self.assertEqual(self.raw(), defaults())
+        self.assertFalse(storage.recovery_status(self.ctx)["writes_blocked"])
+
+    def test_regular_file_external_symlink_requires_choice_and_is_preserved_opaquely(self):
+        path = self.home / "regular-config"
+        path.write_text("before")
+        plan = storage.Plan(self.ctx)
+        plan.add(path, file_node(b"after"), "replace strict regular file", links=False)
+        self.crash(self.operation(plan=plan), lambda r: r["progress"]["external"] == "saved")
+        target = self.home / "external-config"
+        target.write_text("external bytes")
+        path.unlink()
+        path.symlink_to(target)
+        unready = tx.recovery_preview(self.ctx, self.bridge, field_disposition="restore-before")
+        self.assertFalse(unready.preview()["ready"])
+        with self.assertRaisesRegex(SkillError, "every filesystem conflict"):
+            tx.recovery_apply(unready, self.bridge)
+        self.recover(dispositions={str(path): "preserve-external"})
+        self.assertEqual(path.readlink(), target)
+        self.assertEqual(target.read_text(), "external bytes")
+        self.assertEqual(self.raw(), defaults())
+
+    def test_preserved_strict_native_file_symlink_releases_only_owned_restrictions(self):
+        from test_native_activation import NativeSandbox
+        NativeSandbox.install(self, "gemini")
+        storage.apply(catalog.register(self.ctx, [self.source]))
+        source_id = next(iter(catalog.load(self.ctx)["sources"]))
+        storage.apply(activation.activate(self.ctx, [source_id], ["gemini"], "off"))
+        config = self.home / ".gemini/settings.json"
+        self.assertEqual(len(catalog.load(self.ctx)["restrictions"]), 1)
+        original = snapshot(self.source)
+        plan = storage.Plan(self.ctx)
+        plan.add(config, file_node(b'{"skills":{"disabled":["demo"]},"temporary":true}'), "temporary native file")
+        self.crash(self.operation(plan=plan), lambda r: r["progress"]["external"] == "saved")
+        target = self.home / "user-native-config"
+        target.write_text('{"external":true}')
+        config.unlink()
+        config.symlink_to(target)
+        result = self.recover(dispositions={str(config): "preserve-external"})
+        self.assertTrue(any(c["action"] == "release-native-entry-ownership" for c in result["ownershipCorrections"]))
+        data = catalog.load(self.ctx)
+        self.assertEqual(data["restrictions"], [])
+        self.assertTrue(all(b["intent"] == "inherit" for b in data["bindings"].values()))
+        self.assertEqual(config.readlink(), target)
+        self.assertEqual(target.read_text(), '{"external":true}')
+        self.assertEqual(snapshot(self.source), original)
+        self.assertEqual(self.raw(), defaults())
+
+    def test_opaque_conflict_inspection_still_refuses_symlink_ancestors(self):
+        folder = self.home / "settings"
+        folder.mkdir()
+        path = folder / "config"
+        path.write_text("before")
+        plan = storage.Plan(self.ctx)
+        plan.add(path, file_node(b"after"), "strict config")
+        self.crash(self.operation(plan=plan), lambda r: r["progress"]["external"] == "saved")
+        moved = self.home / "moved-settings"
+        folder.rename(moved)
+        folder.symlink_to(moved, target_is_directory=True)
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(SkillError, "symlink"):
+            tx.recovery_preview(self.ctx, self.bridge, field_disposition="restore-before", dispositions={str(path): "preserve-external"})
+        self.assertEqual(snapshot(self.home, links=True), before)
+
+    def test_retained_native_executable_stamp_is_checked_before_and_after_save(self):
+        executable = self.home / "version-only-client"
+        executable.write_text("#!/bin/sh\nexit 97\n")
+        executable.chmod(0o755)
+        plan = storage.Plan(self.ctx)
+        plan.executables = {executable: native_qualification.executable_stamp(executable)}
+        tx.apply(self.operation(plan=plan), self.bridge)
+        plan = storage.Plan(self.ctx)
+        plan.executables = {executable: native_qualification.executable_stamp(executable)}
+        operation = self.operation(plan=plan)
+        real = self.bridge.apply
+        def drift(mutation):
+            result = real(mutation)
+            executable.write_text("#!/bin/sh\nexit 98\n")
+            return result
+        with patch.object(self.bridge, "apply", side_effect=drift):
+            with self.assertRaisesRegex(SkillError, "Native executable changed"):
+                tx.apply(operation, self.bridge)
+        self.assertTrue(storage.recovery_status(self.ctx)["writes_blocked"])
+        self.recover()
 
     def test_crash_boundaries_require_preview_and_restore_files_and_catalog(self):
         boundaries = [lambda r: not r["progress"]["written"] and r["progress"]["external"] == "not-started",

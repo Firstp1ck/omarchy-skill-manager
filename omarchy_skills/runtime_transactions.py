@@ -296,7 +296,7 @@ def _check(plan, written):
         if _dependency_entries(directory) != expected:
             raise SkillError(f"Adapter dependency inventory changed: {directory}")
     for path, expected in getattr(plan, "executables", {}).items():
-        from .qualification import executable_stamp
+        from .native_qualification import executable_stamp
         if executable_stamp(path) != expected:
             raise SkillError(f"Native executable changed: {path}")
     for path, (node, identity, links) in written.items():
@@ -366,11 +366,49 @@ def _signature(plan, mutation):
                    "identities": [change.before_identity for change in plan.changes]})
 
 
+def _forward_record(plan, mutation):
+    changes = _ordered(plan.changes, plan.ctx)
+    return {"version": 3, "kind": "runtime-profile", "status": "applying", "state": str(plan.ctx.state),
+            "scope": plan.ctx.scope, "mutation": mutation.as_dict(), "changes": [change.record() for change in changes],
+            "before_identities": [list(change.before_identity) if change.before_identity else None for change in changes],
+            "progress": {"external": "not-started", "written": [], "in_flight": None}}
+
+
+def _recovery_budget(ctx, record):
+    """Reserve the nested original, restoration nodes and bounded helper readback.
+
+    Recovery embeds the raw forward journal as a base64 node. Its cap therefore
+    cannot be inferred from the forward changes alone. Maximal progress and all
+    path choices overestimate every partial-write combination. Two helper read
+    limits cover the observation plus pretty-print expansion of its fixed schema.
+    """
+    maximum = 2**53 - 1
+    original = copy.deepcopy(record)
+    original["status"] = "needs-recovery"
+    original["progress"] = {"external": "saved", "in_flight": None,
+        "written": [{"index": index, "identity": [maximum, maximum] if change["after"] else None}
+                    for index, change in enumerate(original["changes"])]}
+    restore = [{"path": change["path"], "before": change["after"], "after": change["before"],
+                "reason": "restore recorded runtime transaction and reconcile ownership",
+                "links": change["path"] != str(ctx.state / "state.json")} for change in original["changes"]]
+    projected = {"version": 3, "kind": "runtime-reconciliation", "status": "needs-recovery",
+        "scope": ctx.scope, "state": str(ctx.state), "original": json_node(original), "changes": restore,
+        "dispositions": {change["path"]: "preserve-external" for change in restore},
+        "field_disposition": "preserve-external",
+        "field_observation": {"boundedHelperObservation": " " * (2 * MAX_BYTES)},
+        "progress": {"external": "observed-before", "in_flight": None,
+            "written": [{"index": index, "identity": [maximum, maximum] if change["after"] else None}
+                        for index, change in enumerate(restore)]}}
+    _require(len(node_bytes(json_node(projected))) <= MAX_JOURNAL,
+             "Runtime recovery evidence would exceed the four MiB limit; narrow filesystem changes")
+
+
 def prepare(plan: storage.Plan, mutation: Mutation) -> RuntimeOperation:
     """Compose an already prepared utility mutation; never replans filesystem work."""
     _require(isinstance(plan, storage.Plan) and isinstance(mutation, Mutation), "Expected a retained Plan and one prepared Mutation")
     retained = validate_mutation(plan.ctx, mutation.as_dict())
     _changes(plan.ctx, [change.record() for change in _ordered(plan.changes, plan.ctx)], Path(retained.details["store"]))
+    _recovery_budget(plan.ctx, _forward_record(plan, retained))
     _require(not storage.recovery_status(plan.ctx)["writes_blocked"], "Resolve pending recovery before preparing runtime changes")
     return RuntimeOperation(plan, retained, _signature(plan, retained))
 
@@ -381,11 +419,9 @@ def apply(operation: RuntimeOperation, bridge: RuntimeBridge):
     _require(operation.signature == _signature(plan, mutation), "Retained runtime operation changed")
     _bridge_matches(bridge, mutation)
     changes = _ordered(plan.changes, plan.ctx)
-    record = {"version": 3, "kind": "runtime-profile", "status": "applying", "state": str(plan.ctx.state),
-              "scope": plan.ctx.scope, "mutation": mutation.as_dict(), "changes": [change.record() for change in changes],
-              "before_identities": [list(change.before_identity) if change.before_identity else None for change in changes],
-              "progress": {"external": "not-started", "written": [], "in_flight": None}}
+    record = _forward_record(plan, mutation)
     validate_record(plan.ctx, record)
+    _recovery_budget(plan.ctx, record)
     written = {}
     _check(plan, written)
     with storage.locked(plan.ctx):
@@ -507,7 +543,9 @@ def recovery_preview(ctx: Context, bridge: RuntimeBridge, *, field_disposition: 
     resumed_written = {active["changes"][item["index"]]["path"]: item["identity"] for item in active["progress"]["written"]} if active["kind"] == "runtime-reconciliation" else {}
     for index, item in enumerate(original["changes"]):
         path = Path(item["path"])
-        current = plan.observe(path, links=item["links"])
+        # A new leaf symlink is an external conflict, not permission to follow it.
+        # Ancestors and the catalog retain strict no-symlink handling.
+        current = plan.observe(path, links=path != state_path)
         state = "before" if current == item["before"] else "after" if current == item["after"] else "neither"
         identity = storage.entry_identity(path)
         identity = list(identity) if identity else None
@@ -537,9 +575,10 @@ def recovery_preview(ctx: Context, bridge: RuntimeBridge, *, field_disposition: 
     if corrections:
         overlay[state_path] = json_node(data)
     maintenance._consistent(plan, data, overlay)
+    write_modes = {Path(item["path"]): item["links"] for item in original["changes"]}
     for path, target in overlay.items():
         if path not in conflicts:
-            plan.add(path, target, "restore recorded runtime transaction and reconcile ownership", links=path != state_path)
+            plan.add(path, target, "restore recorded runtime transaction and reconcile ownership", links=write_modes.get(path, False))
     maintenance._guard_adapter_restorations(plan, original)
     plan.changes = _ordered(plan.changes, ctx)
     missing = sorted(str(path) for path in conflicts if str(path) not in choices)
