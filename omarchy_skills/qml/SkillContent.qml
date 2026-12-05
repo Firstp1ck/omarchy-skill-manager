@@ -45,6 +45,15 @@ Item {
     property var recoveryDispositions: ({})
     property bool maintenanceChoicesChanged: false
     property bool downgradeConfirmed: false
+    readonly property var runtimeProfiles: inventoryData.runtimeProfiles || ({ candidates: [], recovery: {available: false, reasons: ["Runtime profiles require a supported backend."]} })
+    readonly property bool runtimePreview: previewOperation === "runtime-profile" || previewOperation === "runtime-recovery"
+    property var runtimeEnvironmentIds: []
+    property var runtimeReturnFocus: null
+    property string runtimeFieldDisposition: ""
+    property var runtimeDispositions: ({})
+    property bool runtimeChoicesChanged: false
+    readonly property var runtimeRecovery: preview && previewOperation === "runtime-recovery" ? (preview.runtimeRecovery || ({})) : ({})
+    readonly property bool runtimeConflictsComplete: (runtimeRecovery.requiredDispositions || []).every(function(path) { return root.runtimeDispositions[path] === "preserve-external" })
     property var detailRow: null
     property var validationResult: null
     property string token: ""
@@ -66,8 +75,11 @@ Item {
     readonly property bool maintenancePreview: ["recover", "reconcile", "prepare-downgrade"].indexOf(previewOperation) >= 0
     readonly property bool canApprovePreview: !!preview && !busy && token !== "" && preview.ready !== false
         && (!maintenancePreview || preview.ready === true)
-        && !maintenanceChoicesChanged
-        && ((preview.changes || []).length > 0 || (maintenancePreview && preview.ready === true && !!preview.evidencePath))
+        && !maintenanceChoicesChanged && !runtimeChoicesChanged
+        && (!runtimePreview || (preview.ready === true && preview.externalChange === true && preview.requiresApproval === true
+            && (previewOperation === "runtime-profile" ? !!preview.runtimeProfile && preview.runtimeProfile.ready === true : !!preview.runtimeRecovery && preview.runtimeRecovery.ready === true)))
+        && ((preview.changes || []).length > 0 || (maintenancePreview && preview.ready === true && !!preview.evidencePath)
+            || (runtimePreview && preview.ready === true && preview.externalChange === true && preview.requiresApproval === true))
         && (previewOperation !== "prepare-downgrade" || downgradeConfirmed)
     readonly property bool conflictChoicesComplete: !!preview && (preview.conflicts || []).length > 0
         && preview.conflicts.every(function(conflict) { return root.recoveryDispositions[conflict.path] === "preserve-external" })
@@ -190,12 +202,50 @@ Item {
     }
     function returnFromPreview() {
         if (busy) return
-        if (dialog !== "native") { cancelDialog(); return }
+        if (dialog !== "native" && dialog !== "runtime-profile" && dialog !== "runtime-recovery") { cancelDialog(); return }
         preview = null
         token = ""
         backend.send({action: "cancel"})
         messageError = false
-        message = "Preview cancelled. Review the native choices before requesting a new preview."
+        message = "Preview cancelled. Review the choices before requesting a new preview."
+    }
+    function beginRuntime(recovering, focusItem) {
+        if (busy || preview) return
+        previewReturnFocus = focusItem || null
+        runtimeReturnFocus = focusItem || null
+        runtimeEnvironmentIds = []
+        runtimeFieldDisposition = ""
+        runtimeDispositions = ({})
+        runtimeChoicesChanged = false
+        runtimeEditor.resetDraft()
+        dialog = recovering ? "runtime-recovery" : "runtime-profile"
+        messageError = false
+    }
+    function runtimeFieldText(field) {
+        if (!field) return "Not inspected"
+        return JSON.stringify(field, null, 2)
+    }
+    function changeRuntimeField(value) {
+        if (busy || ["restore-before", "preserve-external"].indexOf(value) < 0) return
+        runtimeFieldDisposition = value
+        invalidateRuntimeRecovery()
+    }
+    function invalidateRuntimeRecovery() {
+        runtimeChoicesChanged = true
+        token = ""
+    }
+    function toggleRuntimeConflict(path) {
+        if (busy || ((runtimeRecovery.requiredDispositions || []).indexOf(path) < 0 && runtimeDispositions[path] !== "preserve-external")) return
+        let next = Object.assign({}, runtimeDispositions)
+        if (next[path]) delete next[path]
+        else next[path] = "preserve-external"
+        runtimeDispositions = next
+        invalidateRuntimeRecovery()
+    }
+    function submitRuntimeRecovery(focusItem) {
+        if (busy || demo || !runtimeEnvironmentIds.length || !runtimeConflictsComplete || ["restore-before", "preserve-external"].indexOf(runtimeFieldDisposition) < 0) return
+        requestPreview({operation: "runtime-recovery", environmentIds: runtimeEnvironmentIds.slice(), fieldDisposition: runtimeFieldDisposition,
+            dispositions: Object.assign({}, runtimeDispositions)}, focusItem)
     }
     function setupCatalog() {
         requestPreview({ operation: inventoryData.initializationRequired ? "initialize" : "migrate" })
@@ -260,7 +310,7 @@ Item {
         if (busy) return
         let setup = value.operation === "initialize" || value.operation === "migrate"
         let legacy = value.operation === "legacy-remove" || value.operation === "legacy-enable"
-        let maintenance = value.operation === "recover" || value.operation === "reconcile" || value.operation === "prepare-downgrade"
+        let maintenance = value.operation === "recover" || value.operation === "reconcile" || value.operation === "prepare-downgrade" || value.operation === "runtime-recovery"
         if ((value.operation === "reconcile" && reconciliation.available !== true)
                 || (value.operation === "prepare-downgrade" && downgrade.available !== true)) {
             messageError = true
@@ -290,6 +340,9 @@ Item {
         selected = ({})
         nativeInspection = []
         nativeSources = []
+        runtimeEditor.invalidate()
+        runtimeDispositions = ({})
+        runtimeChoicesChanged = false
         requestedSource = nextSource
         preserveNotice = keepMessage === true
         let scan = { action: "list", project: nextProject, sources: nextSource ? [nextSource] : [] }
@@ -397,6 +450,7 @@ Item {
     function cancelDialog() {
         if (busy) return
         if (dialog === "native") previewReturnFocus = nativeReturnFocus
+        if (dialog === "runtime-profile" || dialog === "runtime-recovery") previewReturnFocus = runtimeReturnFocus
         let hadPreview = !!preview || token !== ""
         preview = null
         token = ""
@@ -412,6 +466,7 @@ Item {
         Qt.callLater(function() {
             if (root.busy || root.preview) return
             if (root.dialog === "native") { nativePreviewButton.forceActiveFocus(); return }
+            if (root.dialog === "runtime-profile" || root.dialog === "runtime-recovery") { runtimeEditor.focusPreview(); return }
             if (root.dialog) return
             if (root.previewReturnFocus && root.previewReturnFocus.visible && root.previewReturnFocus.enabled) root.previewReturnFocus.forceActiveFocus()
             else if (root.tab < 2) searchField.forceActiveFocus()
@@ -463,6 +518,8 @@ Item {
             } else if (result.nativeInspection) {
                 root.nativeInspection = result.nativeInspection
                 root.message = "Version inspection complete. Settings unchanged; runtime: not verified. Request a new preview to qualify native configuration."
+            } else if (result.runtimeProfile) {
+                runtimeEditor.receiveInspection(result.runtimeProfile)
             } else if (result.preview) {
                 root.preview = result.preview
                 root.token = typeof result.token === "string" ? result.token : ""
@@ -473,12 +530,15 @@ Item {
                 root.recoveryDispositions = choices
                 root.maintenanceChoicesChanged = false
                 root.downgradeConfirmed = false
+                root.runtimeChoicesChanged = false
                 root.message = "Review the exact paths and warnings before applying."
             } else if (result.applied) {
                 root.preview = null
                 root.token = ""
                 root.dialog = ""
-                root.message = result.applied.status === "reconciled" ? "Recovery reconciled. Preserved paths remain outside manager ownership."
+                root.message = root.previewOperation === "runtime-profile" ? "Runtime profile saved-default · refresh pending · effective, active session, session pins and adoption: unknown. Link sources separately when needed."
+                    : root.previewOperation === "runtime-recovery" ? "Runtime recovery reconciled. Evidence retained; effective state and adoption remain unknown. Structural effects may remain."
+                    : result.applied.status === "reconciled" ? "Recovery reconciled. Preserved paths remain outside manager ownership."
                     : result.applied.status === "rolled-back" ? "Strict recovery completed. Recorded paths restored."
                     : result.applied.status === "committed" && root.previewOperation === "prepare-downgrade" ? "Downgrade prepared for 0.5.3. The saved v1 catalog has been restored."
                     : root.previewOperation === "native-activation" ? "Native intent saved · refresh-pending · runtime: not verified. Start a fresh session or use the documented native reload."
@@ -502,6 +562,8 @@ Item {
                 root.nativeReviewPage = 0
                 root.preview = {title: "Native activation blocked", project: root.project, ready: false, changes: [], warnings: [], activation: details}
             }
+            let runtimeDetails = root.backend.failureDetails ? root.backend.failureDetails.runtimeProfile : null
+            if ((root.dialog === "runtime-profile" || root.dialog === "runtime-recovery") && !root.closing) runtimeEditor.refused(runtimeDetails, error)
             if (root.closing && !root.busy) { root.closing = false; root.opened = false; root.closeRequested() }
         }
         function onBusyChanged() {
@@ -654,6 +716,7 @@ Item {
                 spacing: root.theme.space(12)
                 visible: !!root.preview || root.dialog !== ""
                 Preview { Layout.fillWidth: true; Layout.fillHeight: true; host: root; visible: !!root.preview }
+                RuntimeProfileDialog { id: runtimeEditor; objectName: "runtimeEditor"; Layout.fillWidth: true; Layout.fillHeight: true; host: root; visible: !root.preview && (root.dialog === "runtime-profile" || root.dialog === "runtime-recovery") }
                 ColumnLayout {
                     Layout.fillWidth: true
                     Layout.fillHeight: true

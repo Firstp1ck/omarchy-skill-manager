@@ -18,7 +18,7 @@ ColumnLayout {
     RowLayout {
         Layout.fillWidth: true
         Label { theme: view.theme; Layout.fillWidth: true; text: view.host.previewOperation === "recover" ? "Review strict recovery" : view.host.previewOperation === "reconcile" && view.host.preview && view.host.preview.resuming ? "Resume reconciliation" : view.host.preview ? view.host.preview.title : "Review changes"; font.pixelSize: view.theme.space(24); font.bold: true }
-        ActionButton { id: cancelButton; theme: view.theme; text: view.activation ? "Back to choices" : "Cancel"; enabled: !view.host.busy; onClicked: view.host.returnFromPreview() }
+        ActionButton { id: cancelButton; theme: view.theme; text: view.activation || view.host.runtimePreview ? "Back to choices" : "Cancel"; enabled: !view.host.busy; onClicked: view.host.returnFromPreview() }
     }
     Label { theme: view.theme;
         Layout.fillWidth: true
@@ -27,6 +27,7 @@ ColumnLayout {
     }
     Controls.ScrollView {
         id: previewScroll
+        objectName: "previewScroll"
         Layout.fillWidth: true
         Layout.fillHeight: true
         contentWidth: availableWidth
@@ -34,7 +35,23 @@ ColumnLayout {
         Column {
             width: parent.width
             spacing: view.theme.space(7)
-            Label { theme: view.theme; width: parent.width; text: view.activation && view.activation.ready === false ? "This batch is blocked. No approval token was issued. Review each cell’s reason before changing the selection." : view.changeCount === 0 && view.host.maintenancePreview && view.host.preview && view.host.preview.evidencePath ? "No restoration path changes remain. Applying still finalizes recovery and retains its evidence." : view.changeCount === 0 ? "No changes are needed. Cancel to return without writing anything." : "Each entry below is a path change, not a skill count. It can create or remove a link, update catalog/settings data, or change a managed folder. Read its reason before applying."; color: view.host.secondaryText }
+            Label { theme: view.theme; width: parent.width; text: view.activation && view.activation.ready === false ? "This batch is blocked. No approval token was issued. Review each cell’s reason before changing the selection." : view.host.runtimePreview ? "This preview includes an external runtime writer. Zero filesystem changes can still save a whole profile or finalize recovery. Approval applies only to this exact retained preview; no implicit replanning occurs." : view.changeCount === 0 && view.host.maintenancePreview && view.host.preview && view.host.preview.evidencePath ? "No restoration path changes remain. Applying still finalizes recovery and retains its evidence." : view.changeCount === 0 ? "No changes are needed. Cancel to return without writing anything." : "Each entry below is a path change, not a skill count. It can create or remove a link, update catalog/settings data, or change a managed folder. Read its reason before applying."; color: view.host.secondaryText }
+            RuntimeProfileSummary { width: parent.width; host: view.host; metadata: view.host.preview ? (view.host.preview.runtimeProfile || ({})) : ({}); visible: view.host.previewOperation === "runtime-profile" }
+            Column {
+                width: parent.width
+                spacing: view.theme.space(7)
+                visible: view.host.previewOperation === "runtime-profile"
+                Repeater {
+                    model: view.host.preview && view.host.preview.runtimeProfile ? (view.host.preview.runtimeProfile.visible || []) : []
+                    delegate: Label {
+                        required property var modelData
+                        theme: view.theme; width: parent.width
+                        text: modelData.name + " · " + (modelData.selectable ? "selectable" : "blocked for new selection") + "\nSource IDs: " + (modelData.sourceIds || []).join(", ") + "\n" + (modelData.paths || []).join("\n") + "\n" + (modelData.reasons || []).join("\n")
+                        color: view.host.secondaryText; wrapMode: Text.WrapAnywhere
+                    }
+                }
+            }
+            RuntimeRecoveryReview { width: parent.width; host: view.host; scrollView: previewScroll; visible: view.host.previewOperation === "runtime-recovery" }
             Column {
                 width: parent.width
                 spacing: view.theme.space(8)
@@ -114,7 +131,13 @@ ColumnLayout {
         Flow {
             Layout.fillWidth: true
             spacing: view.theme.space(7)
-            ActionButton { theme: view.theme; text: view.activation ? "Back to choices" : "Cancel"; enabled: !view.host.busy; onClicked: view.host.returnFromPreview() }
+            ActionButton { theme: view.theme; text: view.activation || view.host.runtimePreview ? "Back to choices" : "Cancel"; enabled: !view.host.busy; onClicked: view.host.returnFromPreview() }
+            ActionButton {
+                theme: view.theme; objectName: "updateRuntimeRecoveryPreview"; text: "Request updated recovery preview"
+                visible: view.host.previewOperation === "runtime-recovery"
+                enabled: !view.host.busy && view.host.runtimeConflictsComplete && (view.host.runtimeChoicesChanged || view.host.runtimeRecovery.ready !== true)
+                onClicked: view.host.submitRuntimeRecovery()
+            }
             ActionButton {
                 theme: view.theme
                 objectName: "updateRecoveryPreview"
@@ -129,6 +152,8 @@ ColumnLayout {
                 text: view.activation && view.activation.ready === false ? "Blocked" : view.host.previewOperation === "prepare-downgrade" ? "Prepare downgrade to 0.5.3"
                     : view.host.previewOperation === "reconcile" ? "Apply reconciliation"
                     : view.host.previewOperation === "recover" ? "Apply strict recovery"
+                    : view.host.previewOperation === "runtime-profile" ? "Save whole profile"
+                    : view.host.previewOperation === "runtime-recovery" ? "Apply runtime recovery"
                     : view.changeCount > 0 ? "Apply changes" : "Nothing to apply"
                 primary: true
                 enabled: view.host.canApprovePreview

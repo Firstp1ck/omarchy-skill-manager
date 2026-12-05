@@ -44,6 +44,11 @@ Item {
         worker.running = false
         return true
     }
+    function runtimeFailureDetails(value) {
+        if (!value || typeof value !== "object" || Array.isArray(value) || value.ready !== false) return null
+        if (!Array.isArray(value.reasons) || value.reasons.length === 0 || value.reasons.length > 128 || !value.reasons.every(function(reason) { return typeof reason === "string" && reason.length > 0 && reason.length <= 4096 })) return null
+        return {ready: false, reasons: value.reasons.slice()}
+    }
     function nativeFailureDetails(value) {
         function environmentId(item) { return typeof item === "string" && /^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}$/.test(item) }
         if (!value || typeof value !== "object" || value.ready !== false || ["subset", "all-configured", "only"].indexOf(value.selection) < 0) return null
@@ -87,6 +92,8 @@ Item {
                     if (reply.error !== undefined) {
                         let details = root.nativeFailureDetails(reply.nativeActivation)
                         if (details) root._failureDetails = {nativeActivation: details}
+                        let runtimeDetails = root.runtimeFailureDetails(reply.runtimeProfile)
+                        if (runtimeDetails) root._failureDetails = Object.assign({}, root._failureDetails, {runtimeProfile: runtimeDetails})
                     }
                     deadline.stop()
                     root.busy = false

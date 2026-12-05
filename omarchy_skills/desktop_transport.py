@@ -17,6 +17,18 @@ MAX_RESPONSE = 32 * 1024 * 1024
 READ_CHUNK = 64 * 1024
 
 
+def runtime_failure_details(value):
+    """Retain refusal reasons only; runtime evidence never grants approval."""
+    if not isinstance(value, dict) or value.get("ready") is not False:
+        return None
+    reasons = value.get("reasons")
+    if not isinstance(reasons, list) or not 0 < len(reasons) <= 128 or not all(
+        isinstance(reason, str) and 0 < len(reason) <= 4096 for reason in reasons
+    ):
+        return None
+    return {"ready": False, "reasons": reasons[:]}
+
+
 def native_failure_details(value):
     """Copy only the bounded, non-authorizing native refusal contract."""
     def environment_id(item):
@@ -173,6 +185,9 @@ class DesktopBackend(QObject):
         if "error" in reply:
             details = native_failure_details(reply.get("nativeActivation"))
             self._failure_details = {"nativeActivation": details} if details else {}
+            runtime_details = runtime_failure_details(reply.get("runtimeProfile"))
+            if runtime_details:
+                self._failure_details["runtimeProfile"] = runtime_details
             self.failureDetailsChanged.emit()
         self._deadline.stop()
         self._set_busy(False)

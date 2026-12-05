@@ -24,16 +24,21 @@ Controls.ScrollView {
         width: parent.width
         spacing: view.theme.space(14)
         Label { theme: view.theme; text: "Recovery & maintenance"; color: view.theme.accent; font.bold: true }
+        Label { theme: view.theme; text: "Whole saved runtime profiles"; font.bold: true }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Edit a global or exact provider/model default through the qualified utility. Profiles affect all consumers of the shared store across projects. Effective state, current sessions and adoption remain unknown. Native cell intent and source links have separate controls."; color: view.host.secondaryText }
+        ActionButton { id: runtimeProfile; theme: view.theme; objectName: "editRuntimeProfile"; text: "Edit saved runtime profile…"; enabled: !view.host.busy; onActiveFocusChanged: view.reveal(this); onClicked: view.host.beginRuntime(false, runtimeProfile) }
         Label { theme: view.theme; text: "Interrupted operation"; font.bold: true }
         Label { theme: view.theme; Layout.fillWidth: true; text: "Status: " + view.recovery.status + " · " + (view.recovery.writes_blocked ? "writes blocked" : "no recovery write block") + (view.recovery.write_block_reason ? "\n" + view.recovery.write_block_reason : ""); color: view.recovery.writes_blocked ? view.theme.urgent : view.host.secondaryText }
         Label { theme: view.theme; Layout.fillWidth: true; text: "Use recovery only after an interrupted write. It reviews restoration of the last transaction's recorded paths, not a general undo history. Strict recovery refuses intervening edits. Review conflicts to explicitly preserve changed paths and release their manager ownership. There is no force-clear action."; color: view.host.secondaryText }
-        ActionButton { id: strictRecovery; theme: view.theme; objectName: "previewRecovery"; text: "Preview recovery"; enabled: !view.host.busy && view.recovery.pending === true && view.recovery.status === "recoverable"; onActiveFocusChanged: view.reveal(strictRecovery); onClicked: view.host.requestPreview({ operation: "recover" }, strictRecovery) }
+        ActionButton { id: runtimeRecovery; theme: view.theme; objectName: "reviewRuntimeRecovery"; text: "Review runtime recovery…"; visible: view.recovery.version === 3 || view.host.runtimeProfiles.recovery.available === true; enabled: !view.host.busy && !view.host.demo && view.host.runtimeProfiles.recovery.available === true; onActiveFocusChanged: view.reveal(this); onClicked: view.host.beginRuntime(true, runtimeRecovery) }
+        Label { theme: view.theme; Layout.fillWidth: true; visible: view.recovery.version === 3 || view.host.runtimeProfiles.recovery.available === true; text: "This transaction includes an external runtime writer. Filesystem-only recovery cannot finalize it.\n" + (view.host.runtimeProfiles.recovery.reasons || []).join("\n"); color: view.theme.urgent }
+        ActionButton { id: strictRecovery; theme: view.theme; objectName: "previewRecovery"; text: "Preview recovery"; enabled: !view.host.busy && view.recovery.version !== 3 && view.recovery.pending === true && view.recovery.status === "recoverable"; onActiveFocusChanged: view.reveal(strictRecovery); onClicked: view.host.requestPreview({ operation: "recover" }, strictRecovery) }
         ActionButton {
             id: reconcileRecovery
             theme: view.theme
             objectName: "reviewRecoveryConflicts"
             text: view.recovery.version === 2 ? "Resume reconciliation…" : "Review recovery conflicts…"
-            enabled: !view.host.busy && view.host.reconciliation.available === true
+            enabled: !view.host.busy && view.recovery.version !== 3 && view.host.reconciliation.available === true
             onActiveFocusChanged: view.reveal(reconcileRecovery)
             onClicked: view.host.requestPreview({ operation: "reconcile" }, reconcileRecovery)
         }
@@ -67,7 +72,7 @@ Controls.ScrollView {
             onClicked: view.host.requestPreview({ operation: "prepare-downgrade" }, prepareDowngrade)
         }
         Label { theme: view.theme; Layout.fillWidth: true; text: view.host.downgrade.reason; color: view.host.secondaryText }
-        Label { theme: view.theme; Layout.fillWidth: true; text: "Native activation and runtime-profile editing are not available in this version. Linking does not prove that a skill is enabled; removing a link does not prove that a skill is disabled. Existing restrictions are retained during migration."; color: view.host.secondaryText }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Native activation and runtime profiles require their own qualified previews. Linking does not prove that a skill is enabled; removing a link does not prove that a skill is disabled. Existing restrictions are retained during migration."; color: view.host.secondaryText }
         Label { theme: view.theme; text: "Restore a recorded legacy operation"; font.bold: true }
         Dropdown {
             theme: view.theme
