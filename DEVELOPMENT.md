@@ -19,7 +19,7 @@ The current staged Arch implementation uses Sol workers and Sol reviews. Tests a
 | skills.py | Separate safe imported-name validation from portable authoring conventions; source inspection, compatibility warnings and local discovery |
 | codex_plugins.py | Bounded, read-only resolution of enabled local Codex plugin manifests and declared skill roots |
 | storage.py | Explicit link-aware changes, entry identity checks, locks, journaling, rollback and recovery |
-| manager.py | Metadata catalog, original-source linking, standalone adapters, recheck/unlink and legacy cleanup |
+| catalog.py / manager.py | Schema-v2 source IDs, physical deployments and bindings; retained v1 maintenance and inventory |
 | policy.py / jsonc.py | Conservative native restriction settings and exact restoration |
 | gui.py | Bounded private stdio protocol and exact-plan approval tokens |
 | SkillManager.qml / ui/Backend.qml | Omarchy layer-shell wrapper and Quickshell transport |
@@ -31,15 +31,15 @@ The current staged Arch implementation uses Sol workers and Sol reviews. Tests a
 
 ## Catalog and source identity
 
-State remains schema version 1 with additive per-entry mode fields. Missing mode means a legacy copy. New records use `mode: link`, `source_kind`, the original source file path, its last validation hash, per-tool link hashes, and canonical destination paths. Standalone records also track an adapter hash.
+The GUI uses [schema v2](docs/catalog-v2.md). Listing and previews leave an absent or v1 store unchanged. Users approve initialization or metadata-only migration before source-ID operations. Migration retains exact v1 metadata, links, protected legacy copies, adapter paths and whole-file policy records.
 
-New normal-folder records create no content library. Native link targets are original directories. Different source paths sharing a name are rejected even when their current bytes match, because they can diverge later. Existing same-source links are reused read-only. Matching independent directories can be borrowed with an explicit warning that they are not live managed links.
+A source ID identifies an original independently of its declared name. Distinct same-name originals remain separate catalog records. A physical deployment has one owner and can serve several environment bindings. Selective detach removes a managed link only after its last binding detaches. Equivalent existing entries stay borrowed and unowned. Catalog retirement never deletes an original.
 
-Standalone Markdown is supported through `adapters/<name>/`: a directory containing only symlinks. SKILL.md targets the original file; non-skill sibling resources are linked without copying. Existing sibling skills are excluded. Linking a known managed adapter again resolves back to its recorded original after checking adapter ownership. Source paths inside unrelated manager storage are refused.
+New standalone Markdown adapters use `adapters/<source_id>/` and contain symlinks only. Migrated name-based adapters keep their paths. `SKILL.md` targets the original file, and non-skill sibling resources are linked without copying. Adapter cleanup checks ownership, drift and known borrowed dependencies.
 
-Source edits propagate immediately through existing links. Recheck refreshes validation metadata, repairs missing managed links and updates standalone resource links. It never copies updated content. Removed/moved/renamed sources produce attention states or refusals; unlink can still remove matching dangling links.
+Source edits propagate through existing links. Recheck validates sources and repairs attached bindings, leaving deliberately detached bindings alone. Missing or renamed sources remain visible, and unchanged owned links can still be detached. Link health does not prove that a client loads the selected source or that a native restriction is effective.
 
-Legacy entries remain visible but cannot be automatically converted by share/sync/recheck. Explicit legacy removal checks old copy hashes and paths before deletion. A later explicit link operation can register the original source.
+Legacy copies remain protected. Dedicated cleanup and policy restoration retain their old guards. Conflict reconciliation and guarded downgrade are separate pending maintenance work. Native activation and runtime-profile changes are not yet exposed by the catalog protocol.
 
 ## Snapshot and transaction safety
 
@@ -70,7 +70,7 @@ python3 scripts/lint_qml.py --require-omarchy
 python3 scripts/release.py --build
 ```
 
-Tests use temporary homes/projects and sample skills. Coverage includes all five destinations, no-copy content invariants, live edits, source disappearance, link repair, replaced links, staging cleanup, standalone adapters, legacy data, compatibility warnings, root retargets, rollback/recovery, exact GUI tokens, GUI-only packaging and archive reproducibility.
+Tests use temporary homes/projects and sample skills. Coverage includes legacy destinations and registry-backed local link destinations, no-copy content invariants, live edits, source disappearance, link repair, replaced links, staging cleanup, standalone adapters, legacy data, compatibility warnings, root retargets, rollback/recovery, exact GUI tokens, GUI-only packaging and archive reproducibility.
 
 `python3 scripts/lint_qml.py` always checks the shared QML and checks the wrapper when Omarchy imports are available. `--require-omarchy` makes missing wrapper imports a failing gate. The linter chooses Qt 6 rather than a Qt 5 `qmllint` found earlier on PATH; `QMLLINT` can select another Qt 6 executable. The QML linter reports known engine metadata gaps separately. Color/Style exceptions must match exact verified expressions, not arbitrary similarly named properties. Live UI checks remain separate from static lint. Never launch a second Quickshell instance to test this plugin.
 
