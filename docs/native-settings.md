@@ -1,6 +1,6 @@
 # Native settings edit candidates
 
-`omarchy_skills.native_settings` plans reversible, per-entry exclusions from supplied text. It does not read configuration files, run clients, write settings, modify skills, resolve runtime policy, or certify that a skill is disabled. The future policy planner must establish those conditions and wrap accepted text in the existing guarded transaction.
+`omarchy_skills.native_settings` plans reversible, per-entry exclusions from supplied text. It does not read configuration files, run clients, write settings, modify skills, resolve runtime policy, or certify that a skill is disabled. The native activation coordinator in `activation.py` independently qualifies supported installed-release/default-policy envelopes and wraps accepted text in the existing guarded transaction. See `native-activation.md`; unsupported policy layers remain explicit refusals.
 
 The approved [multi-environment plan](../plans/planned/arch-multi-environment-skills.md) requires independent entry ownership. The [environment contracts](environment-contracts.md) describe discovery, runtime interactions and remaining enforcement gates. Neither document establishes a verified installed-release support matrix.
 

@@ -4,8 +4,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import catalog, environments, manager, storage
-from .common import (Context, SkillError, digest, json_node, node_bytes, snapshot,
+from . import activation, catalog, environments, manager, native_settings, storage
+from .common import (Context, SkillError, digest, file_node, json_node, node_bytes, snapshot,
                      symlink_node)
 from .skills import inspect_source
 
@@ -221,6 +221,16 @@ def _consistent(plan, data, overlay):
                 _owned(plan, Path(source["adapter"]["path"]), source["adapter"]["hash"], overlay)
             if source["kind"] == "legacy-copy":
                 _owned(plan, plan.ctx.state / "library" / source["name"], source["hash"], overlay)
+        def native_node(path):
+            planned, node = _planned_node(path, overlay)
+            return node if planned else plan.observe(path, links=False)
+        for restriction in data["restrictions"]:
+            for cell in restriction["cells"]:
+                logical = Path(cell["logical_config"])
+                if logical.resolve(strict=False) != Path(restriction["config"]):
+                    raise SkillError("Native ownership config alias changed; restore its recorded route before recovery")
+                catalog._guard_source_route(plan, logical)
+        activation.validate_config_entries(data, native_node)
         policies = data["legacy_policies"]
     # Restriction records are ordered whole-file backups. Only the final record
     # for a file describes its live state; earlier links must form an exact chain.
@@ -254,6 +264,21 @@ def _release_conflicts(plan, data, conflicts):
                 source["adapter"] = None
             if source["kind"] == "legacy-copy" and plan.ctx.state / "library" / source["name"] in conflicts:
                 raise SkillError(f"Conflicted legacy library requires explicit manual repair: {source['name']}")
+        released_cells = set()
+        retained_native = []
+        for restriction in data["restrictions"]:
+            if Path(restriction["config"]) in conflicts:
+                released_cells.update((cell["source_id"], cell["environment_id"]) for cell in restriction["cells"])
+                corrections.append({"path": restriction["config"], "action": "release-native-entry-ownership",
+                                    "selector": restriction["entry"]["selector"]})
+            else:
+                retained_native.append(restriction)
+        data["restrictions"] = retained_native
+        for pair in released_cells:
+            binding = data["bindings"][catalog._binding_id(*pair)]
+            if not any(any((cell["source_id"], cell["environment_id"]) == pair for cell in item["cells"]) for item in retained_native):
+                binding.update(intent="on" if binding["deployment_id"] else "inherit")
+                binding.pop("activation", None)
         key = "legacy_policies"
     else:
         for name, record in data["skills"].items():
@@ -380,6 +405,20 @@ def downgrade(ctx: Context, *, environ=None):
     if data["legacy_policies"] != old["policies"]:
         raise SkillError("Legacy restrictions changed since migration; restore their saved compatible state before downgrade")
     _consistent(plan, data, {})
+    native_working = {}
+    for restriction in data["restrictions"]:
+        path = Path(restriction["config"])
+        node = plan.observe(path, links=False)
+        current_text = native_working.setdefault(path, node_bytes(node).decode("utf-8") if node else None)
+        entry = restriction["entry"]
+        contract = native_settings.VersionContract(entry["client"], entry["version"], entry["format_id"], "Safe reversal before exact-v1 downgrade")
+        edit = native_settings.plan_edit(contract, current_text, [native_settings.Selector(**entry["selector"])],
+            enabled=True, profile=restriction["profile"], records=[entry])
+        native_working[path] = edit.text
+    for path, text in native_working.items():
+        before = plan.observe(path, links=False)
+        after = file_node(text.encode("utf-8"), before["mode"] if before else 0o600) if text is not None else None
+        plan.add(path, after, "reverse unchanged individually owned native restrictions before exact-v1 downgrade")
     retained = _legacy_resources(plan, old, {})
     current_owned = {Path(value["path"]): value["hash"] for value in data["deployments"].values()}
     for source in data["sources"].values():

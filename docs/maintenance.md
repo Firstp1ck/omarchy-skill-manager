@@ -103,4 +103,4 @@ A v2-only adapter with active links currently requires explicit cleanup first:
 2. Have the owner remove any borrowed dependency. Links through adapter children also count.
 3. Preview downgrade again. An unchanged adapter without known dependencies can then be removed.
 
-This conservative refusal is intentional for this maintenance unit. Native settings and external runtime writers are not supported here. Future writer transactions require their own reviewed recovery coordinator; unknown journal kinds remain blocked.
+This conservative refusal is intentional for this maintenance unit. Native per-entry records are validated against the resulting planned settings. Exact-v1 downgrade reverses unchanged owned native entries before restoring metadata. Entry drift refuses; explicit preserve-external reconciliation can release only the affected config records. External runtime writers remain unsupported here. Future writer transactions require their own reviewed recovery coordinator; unknown journal kinds remain blocked.

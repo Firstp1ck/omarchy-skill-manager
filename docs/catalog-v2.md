@@ -23,7 +23,7 @@ Older binaries reject v2. Downgrade preparation and recovery conflict reconcilia
 | `bindings` | Keys `bnd_<hash-of-source/environment prefix>`. Records have `source_id`, `environment_id`, `scope`, `intent`, nullable `deployment_id`, `exposure` and captured `root`. Several bindings can depend on one deployment. |
 | `instances` | Retained registry `InstanceSpec` JSON keyed by `instance_id`. Enum values and absolute paths are validated when loaded. A changed retained identity requires explicit migration. |
 | `legacy_policies` | Existing v1 whole-file restriction operations, retaining exact prior file nodes. These are restored only through dedicated maintenance. |
-| `restrictions` | Empty in this wave. Native and runtime activation writers belong to wave3. |
+| `restrictions` | Validated native per-entry ownership wrappers binding source/environment cells, selected scope, exact logical/physical configuration and editor profile/version/format/selector. See `native-activation.md`. Runtime-profile writes remain separate. |
 | `legacy_v1` | `null` for a newly initialized store, otherwise `{node, hash, data}` for the exact v1 snapshot. |
 
 Different physical originals retain separate IDs even with equal bytes and declared names. Aliases of the same physical source retain provenance in one record. A directory source's identity includes its directory, so sharing one `SKILL.md` file does not merge independent resource directories. A source ID is never a runtime selection name.
@@ -52,7 +52,7 @@ The transport remains JSON-line stdio with bounded requests. All operations use 
 
 `instances` is an array of registry `InstanceSpec` JSON, including `instance_id`, canonical `client`, optional `host`, `scope`, `mode`, profile/configuration paths and attributed version/runtime observations. The same array may be supplied to `list` without persisting it. Registration/attachment persists selected instance specifications. No request executes a client or accepts an arbitrary destination root as write authorization.
 
-Old name-based `share/sync/update/remove/enable/disable` requests refuse with migration/source-ID guidance. New requests reject `all`, `only`, `bulk`, `intent`, `names`, `tools` and `alias`; strict bulk activation is unavailable. New environment-ID arrays allow up to 128 entries. V1 maintenance still validates the original five tools.
+Old name-based `share/sync/update/remove/enable/disable` requests refuse with migration/source-ID guidance. Link-management requests reject `all`, `only`, `bulk`, `intent`, `names`, `tools` and `alias`. The separate `native-activation` operation supports explicit intent and bounded snapshot bulk selection, documented in `native-activation.md`. New environment-ID arrays allow up to 128 entries. V1 maintenance still validates the original five tools.
 
 ## Inventory response
 
@@ -107,7 +107,7 @@ The row's `bindings` contains the matching top-level bindings, for example:
 
 A deployment has `{id, source_id, path, hash, kind, target}`. `target` exists only for links. IDs in these examples are illustrative; production binding/deployment IDs are derived from their identity inputs. Legacy rows after migration use `mode: copy`, `source_kind: legacy-copy` and `legacy_copy: true`. V1 rows retain the old shape without invented source IDs.
 
-`intent: on` records the selected link-maintenance request, not effective activation. `detach` transitions only selected bindings to `inherit`, preserving every unselected binding. The physical link remains until its last managed dependent detaches. Detached bindings are not repaired by `recheck`. No operation records or claims `off` without a supported restriction writer; this wave accepts no off record. Origins and equivalent borrowed links/directories stay unowned and are never deleted.
+`intent: on` records the selected link-maintenance request, not effective activation. `detach` transitions selected bindings to `inherit`, or retains `off` when an owned native restriction remains, preserving every unselected binding. The physical link remains until its last managed dependent detaches. Detached bindings are not repaired by `recheck`. Native activation can retain `off` with a validated native restriction, independently of physical deployment ownership. Link-only operations never establish runtime activation. Origins and equivalent borrowed links/directories stay unowned and are never deleted.
 
 ## Guards and remaining integration
 
@@ -115,8 +115,8 @@ Registry destination candidates are inputs to this link planner, not registry wr
 
 Every Plan captures source/state/entry evidence and exact directory routes. `CatalogPlan.verify_roots()` calls the existing root verification and rechecks registry/entry evidence before apply and under the lock. Later root checks retain captured routes after the Plan's own writes change directory evidence. This uses the current storage call contract: pre-lock and locked preflight occur before any changes. Storage's per-change identity checks, journal and rollback remain authoritative. The parent storage prerequisite also validates pending state and guards for unchanged Plans under the lock.
 
-Discovery maps configured local registry roots to the existing bounded scanner. Aggregate visited entries and metadata bytes have scan-wide limits; incomplete/broken roots produce warnings. Native settings, effective package/configuration precedence, supported installed versions and runtime adoption remain unverified gates.
+Discovery maps configured local registry roots to the existing bounded scanner. Aggregate visited entries and metadata bytes have scan-wide limits; incomplete/broken roots produce warnings. Native activation independently qualifies supported default release/configuration/policy envelopes. Unsupported precedence cases and runtime adoption remain explicit gates.
 
-The shared migration/selective-link UI must be integrated with this protocol before the feature is usable. Existing QML and desktop flows using old operations deliberately fail until that integration. No native settings or runtime profile writer is implemented here.
+The shared migration/selective-link UI must be integrated with this protocol before the feature is usable. Existing QML and desktop flows using old operations deliberately fail until that integration. The private native activation backend now composes entry edits with the catalog transaction. Runtime-profile writes and native matrix UI integration remain separate units.
 
 Demo mode supplies an empty launcher environment to registry discovery/planning, rejects external instance paths and checks every planned write remains inside its temporary home. Host launcher overrides cannot redirect demo links into live client roots.

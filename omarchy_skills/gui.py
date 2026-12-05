@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 import secrets
 import signal
 import sys
@@ -10,7 +11,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import catalog, maintenance, manager, policy
+from . import activation, catalog, environments, maintenance, manager, native_qualification, policy
 from .common import Context, SkillError, TOOLS, clean
 from .skills import inspect_source, validate
 from .storage import apply, apply_reconciliation, recover, recovery_plan, recovery_status
@@ -39,6 +40,7 @@ class Bridge:
         self.clock = clock
         self.demo = demo
         self.pending = None
+        self.native_inspections = {}
         self.stopping = False
         self.demo_temp = None
         if demo:
@@ -62,6 +64,7 @@ class Bridge:
 
     def close(self):
         self.pending = None
+        self.native_inspections.clear()
         if self.demo_temp:
             self.demo_temp.cleanup()
 
@@ -135,6 +138,39 @@ class Bridge:
             return {**data, "home": str(ctx.home), "scope": ctx.scope,
                     "project": str(ctx.project) if ctx.project else "", "demo": self.demo,
                     "targets": {tool: str(ctx.target(tool)) for tool in TOOLS}}
+        if action == "inspect-native":
+            raw_instances = request.get("instances", [])
+            if not isinstance(raw_instances, list) or len(raw_instances) > 128:
+                raise SkillError("Invalid environment instance list")
+            supplied = tuple(self.instance(value) for value in raw_instances)
+            retained = catalog.load(ctx)["instances"] if catalog.schema(ctx) == 2 else {}
+            instances = {key: catalog.spec_from_dict(value) for key, value in retained.items()}
+            for spec in supplied:
+                if spec.instance_id in instances and instances[spec.instance_id] != spec:
+                    raise SkillError("Retained environment identity changed")
+                instances[spec.instance_id] = spec
+            registry = environments.detect(ctx, instances=tuple(instances.values()), environ={} if self.demo else None)
+            ids = strings(request.get("environmentIds", []), "environment IDs", limit=16)
+            if not ids or len(ids) != len(set(ids)):
+                raise SkillError("Select explicit environment IDs for native inspection")
+            self.native_inspections = {key: value for key, value in self.native_inspections.items()
+                                       if 0 <= self.clock() - value.created <= native_qualification.INSPECTION_TTL}
+            results = []
+            for environment_id in ids:
+                self.native_inspections.pop((ctx, environment_id), None)
+                environment = next((item for item in registry.configured_local if item.spec.instance_id == environment_id), None)
+                if environment is None or self.demo:
+                    raise SkillError("Explicit native inspection needs a configured installed local client outside demo mode")
+                activation._shape(ctx, environment, os.environ)
+                evidence = native_qualification.inspect(environment, clock=self.clock)
+                if len(self.native_inspections) >= 128:
+                    oldest = min(self.native_inspections, key=lambda key: self.native_inspections[key].created)
+                    del self.native_inspections[oldest]
+                self.native_inspections[(ctx, environment_id)] = evidence
+                results.append({"environmentId": environment_id, "version": evidence.version,
+                                "executable": str(evidence.executable), "expiresIn": 300,
+                                "runtimeVerification": "not verified", "settingsChanged": False})
+            return {"nativeInspection": results, "demo": self.demo}
         if action == "validate":
             path = self.path(request.get("path"))
             info = validate(path)
@@ -148,6 +184,19 @@ class Bridge:
         if action != "preview":
             raise SkillError("Unknown action")
         operation = text(request.get("operation"), "operation", limit=40)
+        if operation == "native-activation":
+            if any(key in request for key in ("version", "versionContract", "qualification", "runtime", "all", "only", "names", "tools", "alias")):
+                raise SkillError("Native qualification is private backend evidence; use explicit source/environment cells and selection")
+            raw_instances = request.get("instances", [])
+            if not isinstance(raw_instances, list) or len(raw_instances) > 128:
+                raise SkillError("Invalid environment instance list")
+            plan = activation.activate(ctx, strings(request.get("sourceIds", []), "source IDs"),
+                strings(request.get("environmentIds", []), "environment IDs", limit=128),
+                text(request.get("intent"), "intent", limit=16),
+                selection=text(request.get("selection"), "selection", "subset", limit=32), cells=request.get("cells"),
+                instances=tuple(self.instance(value) for value in raw_instances), environ={} if self.demo else None,
+                inspections=tuple(value for (context, _), value in self.native_inspections.items() if context == ctx), clock=self.clock)
+            return self.confirm(plan)
         if operation == "reconcile":
             return self.confirm(maintenance.reconcile(ctx, request.get("dispositions")), maintenance_operation=True)
         if operation == "prepare-downgrade":
@@ -247,6 +296,8 @@ def serve(bridge: Bridge, stream=None, output=None):
             reply = {"id": request_id, "result": result}
         except (SkillError, OSError, ValueError, TypeError, KeyError, AttributeError, RecursionError) as exc:
             reply = {"id": request_id if type(request_id) is int else None, "error": clean(exc)[:4096]}
+            if isinstance(exc, activation.ActivationBlocked):
+                reply["nativeActivation"] = exc.details
         print(json.dumps(reply, ensure_ascii=True, separators=(",", ":")), file=output, flush=True)
 
 

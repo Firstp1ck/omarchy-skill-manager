@@ -248,6 +248,7 @@ _MANUAL_CLIENTS = frozenset((Client.CHATGPT_LOCAL, Client.CLAUDE_CODE_DESKTOP))
 _BINARIES = {
     Client.PI: ("pi",), Client.OMP: ("omp",), Client.CODEX: ("codex",),
     Client.CLAUDE: ("claude",), Client.GEMINI: ("gemini",),
+    Client.ANTIGRAVITY_APP: ("antigravity",), Client.ANTIGRAVITY_IDE: ("antigravity-ide",),
     Client.ANTIGRAVITY_CLI: ("agy",), Client.CURSOR: ("cursor",),
     Client.OPENCODE: ("opencode",), Client.CHATGPT_LOCAL: ("chatgpt",),
 }
@@ -521,7 +522,9 @@ class _Probe:
 
 _ENV_KEYS = ("PATH", "OMP_PROFILE", "PI_PROFILE", "PI_CONFIG_DIR", "PI_CODING_AGENT_DIR", "PI_CONFIG_FILES",
              "CLAUDE_CONFIG_DIR", "OPENCODE_CONFIG_DIR", "OPENCODE_CONFIG", "GEMINI_CLI_HOME",
-             "GEMINI_HOME", "PI_WEBUI_SETTINGS_FILE")
+             "GEMINI_HOME", "PI_WEBUI_SETTINGS_FILE", "CODEX_HOME", "CODEX_CONFIG", "CODEX_PROFILE",
+             "CLAUDE_CODE_SETTINGS", "CLAUDE_CODE_ADDITIONAL_DIRECTORIES", "GEMINI_CLI_SYSTEM_SETTINGS_PATH",
+             "GEMINI_CLI_SYSTEM_DEFAULTS_PATH", "OPENCODE_CONFIG_CONTENT")
 
 
 def _env_path(env: Mapping[str, str], key: str, default: Path, ctx: Context) -> Path:
@@ -614,6 +617,9 @@ def _layout(ctx: Context, spec: InstanceSpec, env: Mapping[str, str]):
         if client in (Client.OMP, Client.CURSOR):
             root(ctx.codex / "skills", kind=RootKind.SHARED, destination=False)
         if client is Client.OMP:
+            root(base / "managed-skills", destination=False,
+                 basis="OMP 19.2.1 managed auto-learn catalog is discovered independently of write enablement")
+            root(ctx.home / ".agent/skills", kind=RootKind.SHARED, destination=False)
             root(ctx.config / "opencode/skills", kind=RootKind.SHARED, destination=False,
                  basis="Optional OMP discovery provider; enablement unverified")
             overlays = env.get("PI_CONFIG_FILES", "").split(os.pathsep)
@@ -635,6 +641,12 @@ def _layout(ctx: Context, spec: InstanceSpec, env: Mapping[str, str]):
             root(p / ".agents/skills", Scope.PROJECT, RootKind.SHARED, False)
         if client in (Client.OMP, Client.OPENCODE, Client.CURSOR):
             root(p / ".claude/skills", Scope.PROJECT, RootKind.SHARED, False)
+        if client is Client.OMP:
+            root(p / ".agent/skills", Scope.PROJECT, RootKind.SHARED, False)
+            root(p / ".github/skills", Scope.PROJECT, RootKind.SHARED, False)
+            for ancestor in ctx.ancestors()[1:]:
+                root(ancestor / ".omp/skills", Scope.PROJECT, RootKind.NATIVE, False)
+                configs.extend(ancestor / ".omp" / name for name in ("config.yml", "config.yaml", "settings.json"))
         if client in (Client.OMP, Client.CURSOR):
             root(p / ".codex/skills", Scope.PROJECT, RootKind.SHARED, False)
         if client is Client.OMP:

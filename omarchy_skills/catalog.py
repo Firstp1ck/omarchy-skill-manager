@@ -152,7 +152,7 @@ def validate(ctx, data):
         for key in ("sources", "deployments", "bindings", "instances"):
             if not isinstance(data[key], dict) or len(data[key]) > 10000:
                 raise ValueError("invalid catalog collection")
-        if not isinstance(data["legacy_policies"], list) or data["restrictions"] != []:
+        if not isinstance(data["legacy_policies"], list):
             raise ValueError("unsupported restriction records")
         for key, value in data["instances"].items():
             if spec_from_dict(value).instance_id != key:
@@ -216,14 +216,14 @@ def validate(ctx, data):
             pairs.add(pair)
             if value["intent"] not in ("on", "off", "inherit") or value["exposure"] not in ("managed", "borrowed", "origin", "detached", "legacy-copy"):
                 raise ValueError("invalid intent/exposure")
-            if value["intent"] == "off":
-                raise ValueError("off requires a supported recorded restriction")
+            if value.get("activation") not in (None, "native"):
+                raise ValueError("invalid activation origin")
             deployment_id = value["deployment_id"]
             if deployment_id is not None:
                 _id(deployment_id, "deployment")
                 deployment = data["deployments"][deployment_id]
                 root = _root(value["root"], ctx)
-                if value["intent"] != "on" or value["exposure"] != ("managed" if deployment["kind"] == "link" else "legacy-copy"):
+                if value["intent"] not in ("on", "off") or value["exposure"] != ("managed" if deployment["kind"] == "link" else "legacy-copy"):
                     raise ValueError("deployment intent/exposure mismatch")
                 if deployment["source_id"] != value["source_id"] or _path(deployment["path"]).parent != root.physical:
                     raise ValueError("binding ownership mismatch")
@@ -232,6 +232,8 @@ def validate(ctx, data):
                 _root(value["root"], ctx)
         if dependents != set(data["deployments"]):
             raise ValueError("deployment has no binding")
+        from .activation import validate_restrictions
+        validate_restrictions(ctx, data)
         manager.validate_legacy({"version": 1, "skills": {}, "policies": data["legacy_policies"]})
         legacy = data["legacy_v1"]
         if legacy is not None:
@@ -242,7 +244,7 @@ def validate(ctx, data):
             if digest(legacy["node"]) != legacy["hash"] or json.loads(node_bytes(legacy["node"])) != legacy["data"]:
                 raise ValueError("v1 snapshot mismatch")
         return data
-    except (KeyError, ValueError, TypeError, AttributeError) as exc:
+    except (KeyError, ValueError, TypeError, AttributeError, SkillError) as exc:
         raise SkillError("Invalid schema-v2 catalog; preserve state and review ownership") from exc
 
 
@@ -501,7 +503,10 @@ def _attach_one(plan, data, source_id, record, source, environment_id):
     else:
         _guard_entry(plan, destination)
     data["bindings"][binding_id] = {"source_id": source_id, "environment_id": environment_id, "scope": plan.ctx.scope,
-                                      "intent": "on", "deployment_id": deployment_id, "exposure": exposure, "root": _root_dict(root)}
+                                      "intent": prior["intent"] if prior and prior["intent"] == "off" else "on",
+                                      "deployment_id": deployment_id, "exposure": exposure, "root": _root_dict(root)}
+    if prior and prior.get("activation"):
+        data["bindings"][binding_id]["activation"] = prior["activation"]
     readers = plan.registry.readers_for(destination)
     plan.warnings.append(f"{environment_id}/{source.name}: known candidate readers {', '.join(readers) or 'unverified'}. Linking does not verify runtime enablement or precedence.")
 
@@ -525,7 +530,16 @@ def attach(ctx, source_ids, environment_ids, *, instances=(), environ=None):
 def detach(ctx, source_ids, environment_ids):
     _environment_selection(environment_ids)
     plan, data = _begin(ctx, "Detach selected managed bindings", registry=False)
-    selected = set(_selection(data, source_ids))
+    _selection(data, source_ids)
+    _detach_selected(plan, data, source_ids, environment_ids)
+    return _finish(plan, data)
+
+
+def _detach_selected(plan, data, source_ids, environment_ids):
+    from .activation import owned_for, drop_borrowed_cells
+    selected = set(source_ids)
+    pairs = {(source_id, environment_id) for source_id in selected for environment_id in environment_ids}
+    drop_borrowed_cells(data, pairs)
     for binding in data["bindings"].values():
         if binding["source_id"] not in selected or binding["environment_id"] not in environment_ids:
             continue
@@ -533,7 +547,10 @@ def detach(ctx, source_ids, environment_ids):
             raise SkillError("Use dedicated legacy cleanup for copied entries")
         if binding["root"] is not None:
             _capture_root(plan, binding["root"])
-        binding.update(intent="inherit", deployment_id=None, exposure="detached")
+        retained_off = owned_for(data, binding["source_id"], binding["environment_id"])
+        binding.update(intent="off" if retained_off else "inherit", deployment_id=None, exposure="detached")
+        if not retained_off:
+            binding.pop("activation", None)
     retained = {binding["deployment_id"] for binding in data["bindings"].values()}
     for deployment_id, deployment in list(data["deployments"].items()):
         if deployment_id not in retained:
@@ -542,7 +559,6 @@ def detach(ctx, source_ids, environment_ids):
             plan.add(path, None, "remove link after its last managed binding detaches", links=True)
             del data["deployments"][deployment_id]
     plan.warnings.append("Detached bindings inherit unmanaged discovery. Other roots, origins and borrowed entries may still expose the skill. Catalog sources remain retained.")
-    return _finish(plan, data)
 
 
 def recheck(ctx, source_ids, *, environ=None):
@@ -550,7 +566,7 @@ def recheck(ctx, source_ids, *, environ=None):
     for source_id in _selection(data, source_ids):
         record = data["sources"][source_id]
         source = _inspect(plan, record)
-        attached = [binding["environment_id"] for binding in data["bindings"].values() if binding["source_id"] == source_id and binding["intent"] == "on"]
+        attached = [binding["environment_id"] for binding in data["bindings"].values() if binding["source_id"] == source_id and binding["intent"] in ("on", "off") and binding["exposure"] != "detached"]
         for environment_id in attached:
             _attach_one(plan, data, source_id, record, source, environment_id)
     return _finish(plan, data)
@@ -562,6 +578,10 @@ def forget(ctx, source_ids, *, environ=None):
         record = data["sources"][source_id]
         if any(item["source_id"] == source_id for item in data["deployments"].values()):
             raise SkillError("Detach owned deployments before forgetting a source")
+        from .activation import owned_for, drop_borrowed_cells
+        if any(owned_for(data, source_id, binding["environment_id"]) for binding in data["bindings"].values() if binding["source_id"] == source_id):
+            raise SkillError("Release owned native restrictions with native inherit before forgetting a source")
+        drop_borrowed_cells(data, {(source_id, binding["environment_id"]) for binding in data["bindings"].values() if binding["source_id"] == source_id})
         if any(record["name"] in operation["names"] for operation in data["legacy_policies"]):
             raise SkillError("Restore recorded legacy restrictions before forgetting a source")
         if record["kind"] == "legacy-copy":
@@ -646,6 +666,10 @@ def legacy_cleanup(ctx, source_ids):
         record = data["sources"][source_id]
         if record["kind"] != "legacy-copy":
             raise SkillError("Legacy cleanup accepts only migrated copied entries; use selective detach for links")
+        from .activation import owned_for, drop_borrowed_cells
+        if any(owned_for(data, source_id, binding["environment_id"]) for binding in data["bindings"].values() if binding["source_id"] == source_id):
+            raise SkillError("Release owned native restrictions with native inherit before forgetting a source")
+        drop_borrowed_cells(data, {(source_id, binding["environment_id"]) for binding in data["bindings"].values() if binding["source_id"] == source_id})
         if any(record["name"] in operation["names"] for operation in data["legacy_policies"]):
             raise SkillError("Restore legacy restrictions before removing their catalog source")
         for binding in data["bindings"].values():
@@ -716,6 +740,8 @@ def inventory(ctx, extra=None, *, instances=(), environ=None):
                     row[key] = old_row[key]
                 row["warnings"] = list(dict.fromkeys([*row["warnings"], *old_row["warnings"]]))
         return discovered
+    from .activation import inventory as native_inventory
+    discovered["nativeActivation"] = native_inventory(ctx, data, registry)
     discovered["bindings"] = [{"id": key, **value} for key, value in data["bindings"].items()]
     discovered["deployments"] = [{"id": key, **value} for key, value in data["deployments"].items()]
     discovered_directories, discovered_files = {}, {}
