@@ -49,7 +49,7 @@ class LayoutContractTests(unittest.TestCase):
         self.assertIn('!!preview && !busy && token !== "" && preview.ready !== false', main)
         self.assertIn("if (!canApprovePreview) return", main)
         self.assertIn("host.returnFromPreview()", preview)
-        self.assertIn('if (dialog !== "native") { cancelDialog(); return }', main)
+        self.assertIn('if (dialog !== "native" && dialog !== "runtime-profile" && dialog !== "runtime-recovery") { cancelDialog(); return }', main)
 
     def test_original_name_linking_has_no_alias_form(self):
         main = (QML / "SkillContent.qml").read_text()
@@ -153,7 +153,8 @@ class LayoutContractTests(unittest.TestCase):
         main = (QML / "SkillContent.qml").read_text()
         self.assertIn('!!preview && !busy && token !== "" && preview.ready !== false', main)
         self.assertIn('(!maintenancePreview || preview.ready === true)', main)
-        self.assertIn('((preview.changes || []).length > 0 || (maintenancePreview && preview.ready === true && !!preview.evidencePath))', main)
+        self.assertIn('((preview.changes || []).length > 0 || (maintenancePreview && preview.ready === true && !!preview.evidencePath)', main)
+        self.assertIn('|| (runtimePreview && preview.ready === true && preview.externalChange === true && preview.requiresApproval === true))', main)
         self.assertIn('&& !maintenanceChoicesChanged', main)
         self.assertIn('readonly property int changeCount: host.preview ? (host.preview.changes || []).length : 0', preview)
         self.assertIn("view.host.approve()", preview)

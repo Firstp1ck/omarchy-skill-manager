@@ -26,7 +26,7 @@ ColumnLayout {
         options: [{value: "restore-before", label: "Restore recorded before field"}, {value: "preserve-external", label: "Preserve observed external field"}]
         enabled: !view.host.busy; onActiveFocusChanged: view.reveal(this); onChanged: function(value) { view.host.changeRuntimeField(value) }
     }
-    Label { theme: view.theme; Layout.fillWidth: true; text: "Approved preview disposition: " + (view.recovery.disposition || "none") + "\nCompensation required: " + JSON.stringify(view.recovery.compensationRequired) + " · Structural effects may remain: " + JSON.stringify(view.recovery.structuralEffectsMayRemain) + "\nEffective state and adoption: unknown"; color: view.host.secondaryText }
+    Label { theme: view.theme; Layout.fillWidth: true; text: "Previewed whole-field choice: " + (view.recovery.disposition === "restore-before" ? "Restore recorded before field" : view.recovery.disposition === "preserve-external" ? "Preserve observed external field" : "none") + "\n" + (view.recovery.compensationRequired ? "Field compensation is required" : "No field compensation is needed") + ". " + (view.recovery.structuralEffectsMayRemain ? "Settings structure additions may remain." : "No remaining structure additions disclosed.") + "\nEffective state and adoption: unknown"; color: view.host.secondaryText }
     Label { theme: view.theme; Layout.fillWidth: true; text: view.host.runtimeChoicesChanged || view.recovery.ready !== true ? "Choices are not approved. Choose every conflict and request an updated preview, then review it before applying." : "This fresh preview is ready for explicit approval. Evidence retention and field finalization can require approval with zero path changes."; color: view.host.secondaryText }
     Repeater {
         model: view.conflictPaths
@@ -37,8 +37,8 @@ ColumnLayout {
             Label { theme: view.theme; Layout.fillWidth: true; text: conflict.modelData; color: view.theme.urgent; wrapMode: Text.WrapAnywhere }
             ActionButton {
                 theme: view.theme; objectName: "preserveRuntime-" + conflict.modelData; Layout.fillWidth: true; leftAlign: true
-                text: (primary ? "☑  " : "☐  ") + "Preserve external changes at this exact path"
-                primary: view.host.runtimeDispositions[conflict.modelData] === "preserve-external"; enabled: !view.host.busy
+                text: (primary ? "☑  " : "☐  ") + (view.host.runtimeRetainedDispositions[conflict.modelData] === "preserve-external" ? "Retain previously approved preservation" : "Preserve external changes at this exact path")
+                primary: view.host.runtimeDispositions[conflict.modelData] === "preserve-external"; enabled: !view.host.busy && view.host.runtimeRetainedDispositions[conflict.modelData] !== "preserve-external"
                 Accessible.role: Accessible.CheckBox; Accessible.name: "Preserve external changes at " + conflict.modelData; Accessible.checkable: true; Accessible.checked: primary; Accessible.onToggleAction: if (enabled) clicked()
                 onActiveFocusChanged: view.reveal(this); onClicked: view.host.toggleRuntimeConflict(conflict.modelData)
             }

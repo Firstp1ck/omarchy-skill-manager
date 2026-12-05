@@ -43,7 +43,8 @@ class OmarchyTransportTests(unittest.TestCase):
         """)
         for name, next_marker in (("send(request)", "    function flush"),
                                   ("flush()", "    function reset"),
-                                  ("reset()", "    function nativeFailureDetails"),
+                                  ("reset()", "    function runtimeFailureDetails"),
+                                  ("runtimeFailureDetails(value)", "    function nativeFailureDetails"),
                                   ("nativeFailureDetails(value)", "    Timer {")):
             body = SOURCE.split("    function " + name + " {", 1)[1].split(next_marker, 1)[0]
             body = body.rsplit("}", 1)[0]

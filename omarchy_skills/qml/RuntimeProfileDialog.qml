@@ -9,6 +9,7 @@ ColumnLayout {
     readonly property var theme: host.theme
     readonly property bool recovering: host.dialog === "runtime-recovery"
     property string environmentId: ""
+    property var selectedEnvironmentIds: []
     property string scope: "global"
     property string provider: ""
     property string modelId: ""
@@ -22,7 +23,7 @@ ColumnLayout {
     property bool impactConfirmed: false
     property bool removeUnavailable: false
     readonly property var profile: scope === "global" ? ({scope: "global"}) : ({scope: "model", provider: provider, modelId: modelId})
-    readonly property string contextKey: JSON.stringify({environmentId: environmentId, profile: profile, project: host.project})
+    readonly property string contextKey: JSON.stringify({environmentIds: selectedEnvironmentIds, profile: profile, project: host.project})
     readonly property bool inspected: !!inspection && inspectedContext === contextKey
     readonly property var unavailable: inspected ? (inspection.unavailableSavedNames || []) : []
     readonly property var removedNames: removeUnavailable ? unavailable.slice() : []
@@ -31,6 +32,7 @@ ColumnLayout {
     readonly property bool canInspect: !host.busy && !host.demo && environmentId !== "" && (scope === "global" || (provider !== "" && modelId !== ""))
     readonly property bool canPreview: canInspect && host.canWrite && inspected && inspection.ready === true && unavailableChoiceComplete && wholeConfirmed && impactConfirmed
     onContextKeyChanged: invalidate()
+    onEnvironmentIdChanged: selectedEnvironmentIds = environmentId ? [environmentId] : []
     onDesiredChanged: clearConfirmations()
     onRemoveUnavailableChanged: clearConfirmations()
     spacing: theme.space(12)
@@ -62,7 +64,7 @@ ColumnLayout {
         if (!canInspect) return
         invalidate()
         pendingContext = contextKey
-        host.request({action: "inspect-runtime-profile", environmentIds: [environmentId], profile: profile})
+        host.request({action: "inspect-runtime-profile", environmentIds: selectedEnvironmentIds.slice(), profile: profile})
     }
     function receiveInspection(value) {
         if (recovering || host.dialog !== "runtime-profile" || pendingContext === "" || pendingContext !== contextKey) return
@@ -89,9 +91,17 @@ ColumnLayout {
         else next.splice(index, 1)
         names = next
     }
+    function toggleConsumer(id) {
+        if (host.busy || recovering || id === environmentId) return
+        let next = selectedEnvironmentIds.slice()
+        let index = next.indexOf(id)
+        if (index < 0) next.push(id)
+        else next.splice(index, 1)
+        selectedEnvironmentIds = next
+    }
     function submit() {
         if (!canPreview) return
-        host.requestPreview({operation: "runtime-profile", environmentIds: [environmentId], profile: profile,
+        host.requestPreview({operation: "runtime-profile", environmentIds: selectedEnvironmentIds.slice(), profile: profile,
             desired: desired, wholeProfileConfirmed: true, sharedImpactConfirmed: true,
             removeUnavailable: removeUnavailable, removedNamesConfirmed: removedNames.slice()}, previewButton)
     }
@@ -130,19 +140,31 @@ ColumnLayout {
                     : (view.host.runtimeProfiles.candidates || []).map(function(item) { return {value: item.environmentId, label: item.label + " · " + item.environmentId + (item.candidate ? "" : " · blocked")} })
                 enabled: !view.host.busy
                 onActiveFocusChanged: view.reveal(this)
-                onChanged: function(value) { view.environmentId = value; view.host.runtimeEnvironmentIds = [value]; view.host.runtimeDispositions = ({}); view.host.invalidateRuntimeRecovery() }
+                onChanged: function(value) { view.environmentId = value; view.host.runtimeEnvironmentIds = [value]; view.host.runtimeDispositions = view.recovering ? Object.assign({}, view.host.runtimeRetainedDispositions) : ({}); view.host.invalidateRuntimeRecovery() }
             }
             Repeater {
                 model: view.recovering ? [] : (view.host.runtimeProfiles.candidates || [])
-                delegate: Label {
+                delegate: ColumnLayout {
+                    id: consumer
                     required property var modelData
-                    theme: view.theme; Layout.fillWidth: true; visible: modelData.environmentId === view.environmentId || !modelData.candidate
-                    text: modelData.label + " · " + modelData.environmentId + "\n" + (modelData.reasons || []).join("\n")
-                    color: modelData.candidate ? view.host.secondaryText : view.theme.urgent
+                    Layout.fillWidth: true
+                    visible: view.environmentId !== ""
+                    spacing: view.theme.space(4)
+                    ActionButton {
+                        theme: view.theme; objectName: "runtimeConsumer-" + consumer.modelData.environmentId; Layout.fillWidth: true; leftAlign: true
+                        visible: consumer.modelData.environmentId !== view.environmentId
+                        text: (primary ? "☑  " : "☐  ") + "Also select " + consumer.modelData.label + " · " + consumer.modelData.environmentId
+                        primary: view.selectedEnvironmentIds.indexOf(consumer.modelData.environmentId) >= 0; enabled: !view.host.busy
+                        Accessible.role: Accessible.CheckBox; Accessible.checkable: true; Accessible.checked: primary; Accessible.onToggleAction: if (enabled) clicked()
+                        onActiveFocusChanged: view.reveal(this); onClicked: view.toggleConsumer(consumer.modelData.environmentId)
+                    }
+                    Label { theme: view.theme; Layout.fillWidth: true; text: consumer.modelData.label + " · " + consumer.modelData.environmentId + "\n" + (consumer.modelData.reasons || []).join("\n"); color: consumer.modelData.candidate ? view.host.secondaryText : view.theme.urgent }
                 }
             }
+            Label { theme: view.theme; Layout.fillWidth: true; visible: !view.recovering && view.environmentId !== ""; text: "Select every known consumer of the shared store explicitly. An unsupported or missing consumer blocks the whole profile; selections are never silently filtered."; color: view.host.secondaryText }
             Label { theme: view.theme; Layout.fillWidth: true; visible: !view.recovering && (view.host.runtimeProfiles.candidates || []).length === 0; text: "No runtime profile context is available. Install and configure a supported client and setup-skills through their existing setup flow, then rescan."; color: view.host.secondaryText }
             Label { theme: view.theme; Layout.fillWidth: true; visible: view.recovering; text: "Choose the configured Pi or OMP utility context explicitly, even if the original client or skills are unavailable. The backend independently qualifies this helper; this choice and normal inventory candidates do not authorize it. No helper is inferred from the journal."; color: view.host.secondaryText }
+            Label { theme: view.theme; objectName: "runtimeRetainedPaths"; Layout.fillWidth: true; visible: view.recovering && Object.keys(view.host.runtimeRetainedDispositions).length > 0; text: "Previously approved preservation choices remain in this recovery:\n" + Object.keys(view.host.runtimeRetainedDispositions).join("\n") + "\nThese paths will still be preserved. Review a fresh preview before approving recovery again."; color: view.theme.accent; wrapMode: Text.WrapAnywhere }
             Dropdown {
                 theme: view.theme; objectName: "runtimeScope"; Layout.fillWidth: true; label: "Whole profile"; value: view.scope; visible: !view.recovering
                 options: [{value: "global", label: "Global default"}, {value: "model", label: "Exact provider / model"}]

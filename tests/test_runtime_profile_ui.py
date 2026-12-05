@@ -318,6 +318,21 @@ class RuntimeProfileUITests(unittest.TestCase):
         self.wait(lambda: not backend.busy)
         self.assertEqual(self.requests()[-1]["environmentIds"], ["pi"])
 
+    def test_prior_recovery_preservations_are_visible_retained_and_require_approval(self):
+        window, content, backend = self.window()
+        self.js("workspace.inventoryData=Object.assign({},workspace.inventoryData,{runtimeProfiles:Object.assign({},workspace.runtimeProfiles,{recovery:{available:true,ready:false,reasons:[],retainedDispositions:{'/fixture/conflict':'preserve-external'}}})})")
+        self.begin(window, content, recovering=True)
+        self.assertEqual(self.js("workspace.runtimeDispositions"), {"/fixture/conflict": "preserve-external"})
+        self.assertIn("/fixture/conflict", self.item(window, "runtimeRetainedPaths").property("text"))
+        self.assertFalse(content.property("token"))
+        self.assertFalse(self.item(window, "previewRuntimeProfile").property("enabled"))
+        self.js("workspace.changeRuntimeField('restore-before')")
+        self.click(window, "previewRuntimeProfile")
+        self.wait(lambda: not backend.busy)
+        self.assertEqual(self.requests()[-1]["dispositions"], {"/fixture/conflict": "preserve-external"})
+        self.assertTrue(content.property("canApprovePreview"))
+        self.assertFalse(self.item(window, "preserveRuntime-/fixture/conflict").property("enabled"))
+
     def test_ordinary_no_change_and_incomplete_external_metadata_never_approve(self):
         window, content, backend = self.window()
         base = {"title": "fixture", "changes": [], "warnings": [], "ready": True, "externalChange": True,

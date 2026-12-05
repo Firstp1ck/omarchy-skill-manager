@@ -51,6 +51,7 @@ Item {
     property var runtimeReturnFocus: null
     property string runtimeFieldDisposition: ""
     property var runtimeDispositions: ({})
+    readonly property var runtimeRetainedDispositions: runtimeProfiles.recovery ? (runtimeProfiles.recovery.retainedDispositions || ({})) : ({})
     property bool runtimeChoicesChanged: false
     readonly property var runtimeRecovery: preview && previewOperation === "runtime-recovery" ? (preview.runtimeRecovery || ({})) : ({})
     readonly property bool runtimeConflictsComplete: (runtimeRecovery.requiredDispositions || []).every(function(path) { return root.runtimeDispositions[path] === "preserve-external" })
@@ -215,7 +216,7 @@ Item {
         runtimeReturnFocus = focusItem || null
         runtimeEnvironmentIds = []
         runtimeFieldDisposition = ""
-        runtimeDispositions = ({})
+        runtimeDispositions = recovering ? Object.assign({}, runtimeRetainedDispositions) : ({})
         runtimeChoicesChanged = false
         runtimeEditor.resetDraft()
         dialog = recovering ? "runtime-recovery" : "runtime-profile"
@@ -252,7 +253,7 @@ Item {
         token = ""
     }
     function toggleRuntimeConflict(path) {
-        if (busy || ((runtimeRecovery.requiredDispositions || []).indexOf(path) < 0 && runtimeDispositions[path] !== "preserve-external")) return
+        if (busy || runtimeRetainedDispositions[path] === "preserve-external" || ((runtimeRecovery.requiredDispositions || []).indexOf(path) < 0 && runtimeDispositions[path] !== "preserve-external")) return
         let next = Object.assign({}, runtimeDispositions)
         if (next[path]) delete next[path]
         else next[path] = "preserve-external"
