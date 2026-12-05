@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import fcntl
+import hashlib
 import json
 import os
 import shutil
@@ -9,8 +10,9 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Literal, TypedDict
 
-from .common import (MAX_BYTES, Context, SkillError, digest, exists, json_node, no_links,
+from .common import (MAX_BYTES, MAX_DEPTH, MAX_FILES, Context, SkillError, digest, exists, json_node, no_links,
                      node_bytes, read_bytes, snapshot, symlink_node)
 from .paths import SkillRoot, resolve_skill_root
 
@@ -245,6 +247,270 @@ def apply(plan: Plan) -> dict:
             detail = "; recovery needed: " + "; ".join(failures) if failures else "; changes rolled back"
             raise SkillError(f"Transaction failed: {exc}{detail}") from exc
     return {"status": "committed", **plan.preview()}
+
+
+class RecoveryConflict(TypedDict):
+    path: str | None
+    code: str
+    message: str
+
+
+class RecoveryContext(TypedDict):
+    valid: bool | None
+    scope: str
+    state: str
+
+
+class RecoveryPathStatus(TypedDict):
+    path: str
+    links: bool
+    before_hash: str
+    after_hash: str
+    observed_hash: str | None
+    observed_identity: tuple[int, int] | None
+    observed_kind: str | None
+    observed_state: Literal["uninspected", "before", "after", "missing", "conflict", "unreadable"]
+    restore_eligible: bool
+    restore_required: bool | None
+    conflicts: list[RecoveryConflict]
+
+
+class RecoveryStatus(TypedDict):
+    status: Literal["absent", "completed", "recoverable", "conflicted", "invalid", "unreadable"]
+    pending: bool | None
+    version: int | None
+    journal_status: str | None
+    journal_hash: str | None
+    context: RecoveryContext
+    writes_blocked: bool
+    write_block_reason: str | None
+    conflicts: list[RecoveryConflict]
+    paths: list[RecoveryPathStatus]
+
+
+class _InvalidRecovery(SkillError):
+    def __init__(self, code: str, message: str, path: str | None = None):
+        super().__init__(message)
+        self.conflict: RecoveryConflict = {"path": path, "code": code, "message": message}
+
+
+def _recovery_path(value: object) -> Path:
+    if (not isinstance(value, str) or not value or not value.isprintable()
+            or not value.startswith("/") or any(part in (".", "..") for part in value.split("/"))
+            or str(Path(value)) != value or value.startswith("//")):
+        raise _InvalidRecovery("invalid-path", "Recovery paths must be absolute, canonical and free of control characters or traversal")
+    return Path(value)
+
+
+def _recovery_node(node: object, links: bool) -> tuple[int, int, bool]:
+    """Validate one saved tree before hashing it or reading any destination."""
+    count, size, has_links = 0, 0, False
+
+    def visit(value: object, depth: int) -> None:
+        nonlocal count, size, has_links
+        count += 1
+        if count > MAX_FILES or depth > MAX_DEPTH:
+            raise _InvalidRecovery("node-limit", "Recovery tree exceeds the entry or depth limit")
+        if not isinstance(value, dict):
+            raise _InvalidRecovery("invalid-node", "Recovery nodes must be objects")
+        kind = value.get("kind")
+        keys = {"file": {"kind", "data", "mode"}, "dir": {"kind", "entries", "mode"},
+                "symlink": {"kind", "target"}}
+        if not isinstance(kind, str) or kind not in keys or set(value) != keys[kind]:
+            raise _InvalidRecovery("invalid-node", "Recovery node has an invalid kind or fields")
+        if kind == "symlink":
+            if not links or not isinstance(value["target"], str):
+                raise _InvalidRecovery("invalid-node", "Recovery symbolic links require links=true and a string target")
+            try:
+                symlink_node(value["target"])
+            except SkillError as exc:
+                raise _InvalidRecovery("invalid-node", "Recovery symbolic link has an invalid target") from exc
+            has_links = True
+            return
+        if type(value["mode"]) is not int or not 0 <= value["mode"] <= 0o777:
+            raise _InvalidRecovery("invalid-node", "Recovery node mode must be permission bits")
+        if kind == "file":
+            if not isinstance(value["data"], str) or len(value["data"]) > ((MAX_BYTES + 2) // 3) * 4:
+                raise _InvalidRecovery("node-limit", "Recovery file exceeds the byte limit or has invalid data")
+            try:
+                size += len(node_bytes(value))
+            except (ValueError, UnicodeError) as exc:
+                raise _InvalidRecovery("invalid-node", "Recovery file data is not valid base64") from exc
+            if size > MAX_BYTES:
+                raise _InvalidRecovery("node-limit", "Recovery tree exceeds the byte limit")
+            return
+        if not isinstance(value["entries"], dict):
+            raise _InvalidRecovery("invalid-node", "Recovery directory entries must be an object")
+        for name, child in value["entries"].items():
+            if (not isinstance(name, str) or not name or not name.isprintable()
+                    or name in (".", "..") or "/" in name):
+                raise _InvalidRecovery("invalid-node", "Recovery directory contains an unsafe entry name")
+            visit(child, depth + 1)
+
+    if node is not None:
+        visit(node, 0)
+    return count, size, has_links
+
+
+def _recovery_changes(record: dict, ctx: Context) -> list[dict]:
+    changes = record.get("changes")
+    if not isinstance(changes, list) or len(changes) > MAX_FILES:
+        raise _InvalidRecovery("invalid-changes", "Recovery changes must be a bounded list")
+    paths: set[Path] = set()
+    for item in changes:
+        if not isinstance(item, dict) or not {"path", "before", "after", "reason"} <= item.keys():
+            raise _InvalidRecovery("invalid-change", "Recovery change is missing required fields")
+        path = _recovery_path(item["path"])
+        if path in paths:
+            raise _InvalidRecovery("overlapping-paths", "Recovery paths overlap or are duplicated", str(path))
+        paths.add(path)
+        # A project nested in home grants no authority over other user paths.
+        boundaries = (ctx.project,) if ctx.project else (ctx.home, ctx.config, ctx.state)
+        if not any(path.is_relative_to(boundary) for boundary in boundaries):
+            raise _InvalidRecovery("outside-scope", "Recovery path is outside the selected scope", str(path))
+        if (ctx.state.is_relative_to(path) or path in (ctx.state / "transaction.json", ctx.state / "lock")):
+            raise _InvalidRecovery("unsafe-path", "Recovery path would replace its own evidence or lock", str(path))
+        if type(item.get("links", False)) is not bool or not isinstance(item["reason"], str):
+            raise _InvalidRecovery("invalid-change", "Recovery links must be boolean and reason must be text", str(path))
+        for node in (item["before"], item["after"]):
+            try:
+                _recovery_node(node, item.get("links", False))
+            except _InvalidRecovery as exc:
+                exc.conflict["path"] = str(path)
+                raise
+    ordered = sorted(paths, key=lambda path: path.parts)
+    for parent, path in zip(ordered, ordered[1:]):
+        if path.is_relative_to(parent):
+            raise _InvalidRecovery("overlapping-paths", "Recovery paths overlap or are duplicated", str(path))
+    return changes
+
+
+def _recovery_object(pairs: list[tuple[str, object]]) -> dict:
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise _InvalidRecovery("duplicate-field", "Recovery JSON contains duplicate fields")
+        result[key] = value
+    return result
+
+
+def recovery_status(ctx: Context) -> RecoveryStatus:
+    """Inspect v1 recovery evidence without locking, writing or following links.
+
+    `restore_eligible` describes a path's observed compatibility with the saved
+    before/after states, including a missing in-flight entry. It authorizes no
+    write or journal finalization. A later builder must reread the journal and
+    recheck snapshots/identities under the mutation lock, then reconcile catalog
+    ownership. `recoverable` still means normal writes are blocked.
+
+    Legacy records may omit scope and links (default false). Completed journals
+    are validated but their destinations are not read. Invalid journals are
+    never used to inspect destinations; unreadable/unsafe observations remain
+    explicit conflicts. Results contain hashes and metadata, never saved bytes.
+    """
+    result: RecoveryStatus = {"status": "absent", "pending": False, "version": None,
+        "journal_status": None, "journal_hash": None,
+        "context": {"valid": None, "scope": ctx.scope, "state": str(ctx.state)},
+        "writes_blocked": False, "write_block_reason": None, "conflicts": [], "paths": []}
+    path = ctx.state / "transaction.json"
+    try:
+        for boundary in (ctx.home, ctx.config, ctx.data, ctx.state):
+            _recovery_path(str(boundary))
+    except _InvalidRecovery as exc:
+        result.update(status="invalid", pending=None, writes_blocked=True,
+                      write_block_reason="The selected recovery context is unsafe")
+        result["context"]["valid"] = False
+        result["conflicts"].append(exc.conflict)
+        return result
+    try:
+        no_links(path)
+        if not exists(path):
+            return result
+        raw = read_bytes(path, MAX_BYTES * 40)
+    except (OSError, SkillError) as exc:
+        result.update(status="unreadable", pending=None, writes_blocked=True,
+                      write_block_reason="Recovery evidence cannot be safely read")
+        result["conflicts"].append({"path": str(path), "code": "journal-unreadable", "message": str(exc)})
+        return result
+    result["pending"] = None
+    result["journal_hash"] = hashlib.sha256(raw).hexdigest()
+    try:
+        record = json.loads(raw, object_pairs_hook=_recovery_object)
+        if not isinstance(record, dict):
+            raise _InvalidRecovery("invalid-journal", "Recovery journal must be an object")
+        version, status = record.get("version"), record.get("status")
+        result["version"] = version if type(version) is int else None
+        if isinstance(status, str) and status in ("applying", "needs-recovery", "committed", "rolled-back"):
+            result["journal_status"] = status
+            result["pending"] = status in ("applying", "needs-recovery")
+        else:
+            result["pending"] = None
+            raise _InvalidRecovery("invalid-status", "Recovery journal has an unknown transaction status")
+        if type(version) is not int or version != 1:
+            raise _InvalidRecovery("unsupported-version", "Recovery inspection supports journal version 1 only")
+        valid_context = (record.get("state") == str(ctx.state)
+                         and record.get("scope", ctx.scope) == ctx.scope)
+        result["context"]["valid"] = valid_context
+        if not valid_context:
+            raise _InvalidRecovery("context-mismatch", "Recovery journal belongs to a different state directory or scope")
+        changes = _recovery_changes(record, ctx)
+    except (ValueError, UnicodeError, RecursionError, SkillError) as exc:
+        result.update(status="invalid", writes_blocked=True,
+                      write_block_reason="Recovery evidence failed validation; preserve it for repair")
+        result["conflicts"].append(exc.conflict if isinstance(exc, _InvalidRecovery) else
+            {"path": None, "code": "invalid-journal", "message": "Recovery journal is malformed or exceeds validation limits"})
+        return result
+    result.update(status="recoverable" if result["pending"] else "completed", writes_blocked=bool(result["pending"]))
+    if result["pending"]:
+        result["write_block_reason"] = "An interrupted transaction must be resolved before normal writes"
+    count, size = 0, 0
+    for item in changes:
+        entry: RecoveryPathStatus = {"path": item["path"], "links": item.get("links", False),
+            "before_hash": digest(item["before"]), "after_hash": digest(item["after"]),
+            "observed_hash": None, "observed_identity": None, "observed_kind": None,
+            "observed_state": "uninspected", "restore_eligible": False,
+            "restore_required": None, "conflicts": []}
+        result["paths"].append(entry)
+        if not result["pending"]:
+            continue
+        try:
+            if count >= MAX_FILES or size >= MAX_BYTES:
+                raise _InvalidRecovery("inspection-limit", "Recovery inspection reached its aggregate entry or byte limit")
+            destination = Path(item["path"])
+            no_links(destination.parent)
+            identity = entry_identity(destination)
+            # Opaque mode also exposes unexpected links without opening sources.
+            try:
+                current = snapshot(destination, links=True)
+                entry.update(observed_hash=digest(current), observed_identity=entry_identity(destination),
+                             observed_kind=current["kind"] if current else None)
+                nodes, data_size, has_links = _recovery_node(current, True)
+            except (OSError, SkillError):
+                # A failed walk cannot report its consumed budget; stop further walks.
+                count, size = MAX_FILES, MAX_BYTES
+                raise
+            count, size = count + nodes, size + data_size
+            if count > MAX_FILES or size > MAX_BYTES:
+                raise _InvalidRecovery("inspection-limit", "Recovery inspection exceeded its aggregate entry or byte limit")
+            if identity != entry["observed_identity"]:
+                raise _InvalidRecovery("observation-changed", "Recovery destination changed during inspection")
+            if has_links and not entry["links"]:
+                raise _InvalidRecovery("unexpected-link", "Recovery destination contains a link but the journal does not allow links")
+            entry["restore_required"] = current != item["before"]
+            entry["observed_state"] = ("before" if current == item["before"] else
+                "after" if current == item["after"] else "missing" if current is None else "conflict")
+            if entry["observed_state"] == "conflict":
+                raise _InvalidRecovery("intervening-edit", "Recovery would overwrite an intervening edit")
+            entry["restore_eligible"] = True
+        except (OSError, SkillError) as exc:
+            conflict: RecoveryConflict = (dict(exc.conflict, path=item["path"]) if isinstance(exc, _InvalidRecovery) else
+                {"path": item["path"], "code": "path-unreadable", "message": str(exc)})
+            entry["observed_state"] = ("conflict" if entry["observed_hash"] is not None else
+                "uninspected" if conflict["code"] == "inspection-limit" else "unreadable")
+            entry["conflicts"].append(conflict)
+            result["conflicts"].append(conflict)
+            result["status"] = "conflicted"
+    return result
 
 
 def recovery_plan(ctx: Context) -> Plan:
