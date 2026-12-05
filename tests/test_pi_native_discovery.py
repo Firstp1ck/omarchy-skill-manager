@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from test_native_activation import NativeSandbox
@@ -134,6 +135,43 @@ console.log(JSON.stringify({resources, discovered, loaded}));
         self.assertFalse(actual["resources"][0]["enabled"])
         self.assertEqual(actual["loaded"]["skills"], [])
         self.assertEqual(snapshot(self.skills, links=True), original)
+
+    def test_project_off_refuses_inherited_shared_nested_markdown(self):
+        source = self.save(self.home / ".agents/skills/engineering/design.md",
+                           "---\nname: design\ndescription: Shared design\n---\nDesign\n")
+        ctx = replace(self.ctx, project=self.project)
+        storage.apply(catalog.initialize(ctx))
+        source_id = self.register([source], ctx=ctx)[0]
+        actual = self.resolve()
+        self.assertEqual([item["name"] for item in actual["loaded"]["skills"]], ["design"])
+        self.assertTrue(actual["resources"][0]["enabled"])
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(SkillError, "do not govern inherited user resources"):
+            activation.activate(ctx, [source_id], ["pi"], "off")
+        self.assertEqual(snapshot(self.home, links=True), before)
+
+    def test_shared_nested_file_alias_retains_logical_exclusion(self):
+        source = self.save(self.home / "sources/design.md",
+                           "---\nname: design\ndescription: Shared design\n---\nDesign\n")
+        alias = self.home / ".agents/skills/engineering/design.md"
+        alias.parent.mkdir(parents=True)
+        alias.symlink_to(source)
+        source_id = self.register([source, alias])[0]
+        actual = self.resolve()
+        self.assertEqual([item["name"] for item in actual["loaded"]["skills"]], ["design"])
+        self.assertTrue(actual["resources"][0]["enabled"])
+        before = snapshot(self.home, links=True)
+        plan = self.native([source_id], ["pi"], "off")
+        self.assertEqual(snapshot(self.home, links=True), before)
+        selectors = plan.preview()["activation"]["cells"][0]["nativeSelectors"]
+        self.assertEqual({item["value"] for item in selectors}, {str(source), str(alias)})
+        original = source.read_bytes()
+        storage.apply(plan)
+        actual = self.resolve()
+        self.assertFalse(actual["resources"][0]["enabled"])
+        self.assertEqual(actual["loaded"]["skills"], [])
+        self.assertEqual(source.read_bytes(), original)
+        self.assertTrue(alias.is_symlink())
 
     def test_malformed_declared_nested_skill_still_refuses_without_writes(self):
         origin = self.skill(self.skills / "engineering/design", "design")

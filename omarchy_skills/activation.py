@@ -405,6 +405,8 @@ def _sources(plan, environment):
     result = []
     seen, count = set(), 0
     roots = [root.evidence.path for root in environment.roots]
+    shared_roots = {root.evidence.path for root in environment.roots
+                    if root.kind is envs.RootKind.SHARED}
     if environment.spec.client is envs.Client.GEMINI and environment.executable:
         roots.append(environment.executable.path.resolve(strict=True).parent / "builtin")
     for logical in dict.fromkeys(roots):
@@ -429,9 +431,10 @@ def _sources(plan, environment):
                 result.append({"name": source.name, "canonical": str(source.directory), "kind": "directory", "path": str(path / "SKILL.md"), "physical": str(source.file.resolve(strict=True))})
                 return
             if path.is_file():
-                # Pi admits standalone Markdown only directly under a discovery
-                # root; nested directories contribute declared SKILL.md roots.
-                standalone = (environment.spec.client is envs.Client.PI and depth == 1
+                # Pi's package manager uses different Markdown admission rules
+                # for native roots and shared .agents roots.
+                pi_markdown = depth > 1 if logical in shared_roots else depth == 1
+                standalone = (environment.spec.client is envs.Client.PI and pi_markdown
                               or environment.spec.client is envs.Client.OMP)
                 if path.suffix == ".md" and standalone:
                     source = inspect_source(path)
