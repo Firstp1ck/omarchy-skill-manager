@@ -133,7 +133,17 @@ Qualification checks the installed client, effective scope, configuration and kn
 
 New exclusions have per-entry ownership, so enabling A after disabling A and B preserves B, unrelated settings and pre-existing external denies. Intervening edits refuse restoration. Saved intent, read-back configuration, link exposure and runtime verification are distinct states. A configuration change cannot retract instructions already loaded; verify advertisement and explicit invocation in a fresh session or through a documented native reload.
 
-**Recovery & legacy** retains restoration of older whole-file restriction operations. Restore those operations newest-first without overwriting intervening edits. Their restoration semantics are separate from new per-skill native activation. Pi/OMP whole-profile runtime integration is still being implemented; it must not be inferred from the native controls.
+**Recovery & legacy** retains restoration of older whole-file restriction operations. Restore those operations newest-first without overwriting intervening edits. Their restoration semantics are separate from new per-skill native activation.
+
+## Whole saved runtime profiles
+
+**Edit saved runtime profile…** is a separate whole-whitelist operation for qualified default local Pi/OMP terminal launches. It uses the existing setup-skills 0.3.1 and pi-utils 0.3.3 installation. A global or exact provider/model field can inherit as a whole, select no names, or contain a complete explicit list. Per-name inheritance is not represented by this format. Unavailable saved names survive by default; removal requires a separate exact confirmation.
+
+Explicit inspection checks the installed client, configured extension, utility, native policy, source identities and shared consumers before using the utility's read API. Ordinary scans run no helper. Missing canonical fields require the upstream selector; the manager never provisions the store or writes its JSON directly. Pi ignore files, ambiguous names, unresolved native layers, unqualified WebUI/T3 consumers and new OMP names without admitted-catalog readback block saves.
+
+Profile saves retain the same one-use approval token and can require approval with zero filesystem changes. The shared utility owns its locked field writer. The manager journals uncertain outcomes for explicit recovery and preserves unrelated supported field saves. Saved defaults, model overrides, current-session pins and live adoption remain separate; effective state and adoption are reported unknown, with refresh pending.
+
+**Review runtime recovery…** independently qualifies an installed helper, requires an explicit whole-field restore or preservation choice, and retains exact previously approved preservation paths across relaunch. Those read-only choices do not authorize writes. Every resume requires a new guarded preview and approval. Filesystem-only recovery cannot finalize an external runtime transaction.
 
 ## Recovery and retained data
 

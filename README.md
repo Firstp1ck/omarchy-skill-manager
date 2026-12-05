@@ -16,6 +16,7 @@ Omarchy panel with isolated sample skills. The ordinary desktop app uses the sam
 - Keep original names, instructions, scripts, references, and permissions unchanged.
 - Review potential compatibility problems before confirming links.
 - Set supported native On, Off or Inherit intent for selected skills and environments, with exact batch previews.
+- Review and save a supported Pi/OMP whole runtime profile, with shared-consumer checks and explicit recovery.
 - Maintain a user-wide or project catalog, detach selected bindings, recheck links and retire catalog records without deleting originals.
 - Inspect interrupted operations, explicitly preserve conflicting external edits and prepare a guarded downgrade to saved v1 state.
 
@@ -108,7 +109,15 @@ In **Library**, select one or several sources and choose **Native activation…*
 
 On can add links and release this manager's owned exclusions. Off retains originals and links while configuring supported native exclusions. Inherit releases this scope's owned settings and bindings; external restrictions remain. Project operations never edit user-scope settings. Pi project filters cannot disable inherited user skills, and link repair cannot create a path that bypasses saved native Off.
 
-The preview separates saved intent, native configuration, link exposure and runtime verification. **Inspect native versions…** is a separate explicit action where installed-package evidence is insufficient. A saved setting or observed version does not establish live adoption: use a fresh session or the client's documented reload, then verify actual loading and invocation. Cursor, consumer/account apps, unresolved T3 profiles and unsupported client versions remain capability-gated. Pi/OMP runtime-profile writer integration is still in progress.
+The preview separates saved intent, native configuration, link exposure and runtime verification. **Inspect native versions…** is a separate explicit action where installed-package evidence is insufficient. A saved setting or observed version does not establish live adoption: use a fresh session or the client's documented reload, then verify actual loading and invocation. Cursor, consumer/account apps, unresolved T3 profiles and unsupported client versions remain capability-gated.
+
+### Edit a whole saved runtime profile
+
+Open **Recovery & legacy > Edit saved runtime profile…**, choose the installed context and shared consumers, then **Inspect saved profile**. This separate editor uses the existing setup-skills and pi-utils installation for supported default Pi/OMP terminal launches. It changes a whole global or exact provider/model selection: inherit the whole profile, select none, or save an explicit name list. It does not change links or provide per-name inheritance.
+
+Review current and proposed selections, model overrides, unavailable saved names and cross-project impact. Unavailable names are preserved unless you separately confirm their removal. Confirm the complete replacement and shared impact, then review and approve the exact preview. Saving reports refresh pending; current sessions, branch pins and adoption remain unknown.
+
+Missing prerequisites and unresolved native policy block saves. Nonempty Pi ignore files, unqualified WebUI/T3 consumers and new OMP names without native catalog readback remain unsupported. The manager never installs or activates the required extensions. Interrupted profile writes use **Review runtime recovery…**, which requires an explicit field choice, any retained preservation choices, and a fresh approval.
 
 ### Recover without overwriting external edits
 
