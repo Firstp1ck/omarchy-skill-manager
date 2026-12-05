@@ -1,35 +1,46 @@
+pragma ComponentBehavior: Bound
 import QtQuick
 import QtQuick.Controls as Controls
 import QtQuick.Layouts
 
 Controls.ScrollView {
     id: view
+    objectName: "recoveryScroll"
     required property var host
     readonly property var theme: host.theme
+    readonly property var recovery: host.recovery
     contentWidth: availableWidth
     clip: true
-    onVisibleChanged: if (!visible) { disableTool.close(); restoreOperation.close() }
+    onVisibleChanged: if (!visible) restoreOperation.close()
     ColumnLayout {
         width: parent.width
-        spacing: view.theme.space(18)
-        Label { theme: view.theme; text: "Restrictions & recovery"; color: view.theme.accent; font.bold: true }
-        Label { theme: view.theme; Layout.fillWidth: true; text: "Change supported coding-tool settings without deleting skills or links. Cursor restriction is not supported. A settings change does not prove that a skill is disabled: start a fresh tool session and check. Overrides and already-loaded instructions can limit its effect."; color: view.host.secondaryText }
-        Label { theme: view.theme; text: "Restrict a skill in one tool"; font.bold: true }
-        Label { theme: view.theme; text: "Exact skill name" }
-        Field { theme: view.theme; id: disableName; Accessible.name: "Exact skill name"; Layout.fillWidth: true; placeholderText: "Skill name"; enabled: !view.host.busy }
-        Dropdown { theme: view.theme;
-            id: disableTool
-            objectName: "disableTool"
-            Layout.fillWidth: true
-            label: "Coding tool"
-            value: "pi"
-            options: [{ value: "pi", label: "Pi" }, { value: "opencode", label: "OpenCode" }, { value: "claude", label: "Claude Code" }, { value: "codex", label: "Codex CLI" }]
-            enabled: !view.host.busy
-            onChanged: function(value) { disableTool.value = value }
+        spacing: view.theme.space(14)
+        Label { theme: view.theme; text: "Recovery & legacy operations"; color: view.theme.accent; font.bold: true }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Native activation and runtime-profile editing are not available in this version. Linking does not prove that a skill is enabled; removing a link does not prove that a skill is disabled. Existing restrictions are retained during migration."; color: view.host.secondaryText }
+        Label { theme: view.theme; text: "Interrupted operation"; font.bold: true }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Status: " + view.recovery.status + " · " + (view.recovery.writes_blocked ? "writes blocked" : "no recovery write block") + (view.recovery.write_block_reason ? "\n" + view.recovery.write_block_reason : ""); color: view.recovery.writes_blocked ? view.theme.urgent : view.host.secondaryText }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Use recovery only after an interrupted write. It reviews restoration of the last transaction's recorded paths, not a general undo history. Recovery refuses intervening edits. There is no force-clear action."; color: view.host.secondaryText }
+        Repeater {
+            model: view.recovery.conflicts || []
+            delegate: Label { theme: view.theme; required property var modelData; Layout.fillWidth: true; text: (modelData.path || "Journal") + " · " + modelData.code + "\n" + modelData.message; color: view.theme.urgent }
         }
-        ActionButton { theme: view.theme; text: "Preview restriction"; enabled: !view.host.busy && disableName.text.trim() !== ""; onClicked: view.host.requestPreview({ operation: "disable", names: [disableName.text.trim()], tool: disableTool.value }) }
-        Label { theme: view.theme; text: "Undo a recorded restriction"; font.bold: true }
-        Dropdown { theme: view.theme;
+        Repeater {
+            model: view.recovery.paths || []
+            delegate: Label {
+                theme: view.theme
+                required property var modelData
+                Layout.fillWidth: true
+                text: modelData.path + "\nObserved: " + modelData.observed_state + " · " + (modelData.restore_eligible ? "eligible for strict restore review" : "restore blocked")
+                    + "\nBefore: " + (modelData.before_hash || "absent") + "\nAfter: " + (modelData.after_hash || "absent") + "\nObserved hash: " + (modelData.observed_hash || "unavailable")
+                color: view.host.secondaryText
+                font.pixelSize: view.theme.font.bodySmall
+            }
+        }
+        ActionButton { theme: view.theme; objectName: "previewRecovery"; text: "Preview recovery"; enabled: !view.host.busy && view.recovery.pending === true && view.recovery.status === "recoverable"; onClicked: view.host.requestPreview({ operation: "recover" }) }
+        Label { theme: view.theme; Layout.fillWidth: true; visible: view.recovery.writes_blocked && view.recovery.status !== "recoverable"; text: "Resolve the reported path or journal conflicts before strict recovery can proceed. Conflict reconciliation and downgrade are pending supported operations; this screen cannot clear evidence or overwrite drift."; color: view.host.secondaryText }
+        Label { theme: view.theme; text: "Restore a recorded legacy operation"; font.bold: true }
+        Dropdown {
+            theme: view.theme
             id: restoreOperation
             objectName: "restoreOperation"
             Layout.fillWidth: true
@@ -39,15 +50,14 @@ Controls.ScrollView {
             enabled: !view.host.busy && options.length > 0
             onChanged: function(value) { restoreOperation.value = value }
         }
-        Label { theme: view.theme; Layout.fillWidth: true; visible: (view.host.inventoryData.policy_operations || []).length === 0; text: "No native restriction changes to restore."; color: view.host.secondaryText }
-        ActionButton { theme: view.theme;
-            text: "Preview settings restore"
-            enabled: !view.host.busy && (view.host.inventoryData.policy_operations || []).some(function(op) { return op.id === restoreOperation.value })
-            onClicked: view.host.requestPreview({ operation: "enable", operationId: restoreOperation.value })
+        Label { theme: view.theme; Layout.fillWidth: true; visible: (view.host.inventoryData.policy_operations || []).length === 0; text: "No legacy restriction operations recorded in this scope."; color: view.host.secondaryText }
+        ActionButton {
+            theme: view.theme
+            objectName: "restoreLegacyOperation"
+            text: "Preview whole operation restore"
+            enabled: !view.host.busy && (view.host.canWrite || view.host.canLegacyWrite) && (view.host.inventoryData.policy_operations || []).some(function(op) { return op.id === restoreOperation.value })
+            onClicked: view.host.requestPreview({ operation: view.host.canLegacyWrite ? "legacy-enable" : "legacy-restore", operationId: restoreOperation.value })
         }
-        Label { theme: view.theme; Layout.fillWidth: true; text: "Undo newer restrictions first. Restore returns to the settings recorded before that operation; it does not remove pre-existing restrictions. Intervening user edits are never overwritten."; color: view.host.secondaryText; font.pixelSize: view.theme.font.bodySmall }
-        Label { theme: view.theme; text: "Interrupted operation"; font.bold: true }
-        Label { theme: view.theme; Layout.fillWidth: true; text: "Use recovery only after an interrupted write. It reviews restoration of the last transaction's recorded paths, not a general undo history. Recovery refuses intervening edits."; color: view.host.secondaryText }
-        ActionButton { theme: view.theme; text: "Preview recovery"; enabled: !view.host.busy; onClicked: view.host.requestPreview({ operation: "recover" }) }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Restore applies to the entire recorded operation, not one environment cell. Undo newer overlapping operations first. It does not remove pre-existing restrictions. Intervening user edits are never overwritten."; color: view.host.secondaryText; font.pixelSize: view.theme.font.bodySmall }
     }
 }

@@ -10,10 +10,11 @@ ColumnLayout {
     readonly property var compatibilityNotes: host.preview ? (host.preview.compatibilityWarnings || []) : []
     readonly property int changeCount: host.preview ? host.preview.changes.length : 0
     spacing: view.theme.space(14)
+    onVisibleChanged: if (visible) Qt.callLater(function() { if (view.visible) cancelButton.forceActiveFocus() })
     RowLayout {
         Layout.fillWidth: true
         Label { theme: view.theme; Layout.fillWidth: true; text: view.host.preview ? view.host.preview.title : "Review changes"; font.pixelSize: view.theme.space(24); font.bold: true }
-        ActionButton { theme: view.theme; text: "Cancel"; enabled: !view.host.busy; onClicked: view.host.cancelDialog() }
+        ActionButton { id: cancelButton; theme: view.theme; text: "Cancel"; enabled: !view.host.busy; onClicked: view.host.cancelDialog() }
     }
     Label { theme: view.theme;
         Layout.fillWidth: true
@@ -47,8 +48,8 @@ ColumnLayout {
                         anchors.top: parent.top
                         anchors.margins: view.theme.space(11)
                         spacing: view.theme.space(4)
-                        Label { theme: view.theme; Layout.fillWidth: true; text: changeRow.modelData.action.toUpperCase() + "  " + view.host.displayPath(changeRow.modelData.path); color: view.theme.accent }
-                        Label { theme: view.theme; Layout.fillWidth: true; visible: !!changeRow.modelData.target; text: changeRow.modelData.target ? "Links to: " + view.host.displayPath(changeRow.modelData.target) : ""; color: view.host.secondaryText }
+                        Label { theme: view.theme; Layout.fillWidth: true; text: changeRow.modelData.action.toUpperCase() + "  " + changeRow.modelData.path; color: view.theme.accent }
+                        Label { theme: view.theme; Layout.fillWidth: true; visible: !!changeRow.modelData.target; text: changeRow.modelData.target ? "Links to: " + changeRow.modelData.target : ""; color: view.host.secondaryText }
                         Label { theme: view.theme; Layout.fillWidth: true; text: changeRow.modelData.reason; color: view.host.secondaryText; font.pixelSize: view.theme.font.bodySmall }
                     }
                 }

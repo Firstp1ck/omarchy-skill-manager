@@ -106,6 +106,13 @@ class DesktopTests(unittest.TestCase):
         self.wait(lambda: not backend.busy and json.loads(content.captureState(""))["skills"] == 5)
         return window, content, backend
 
+    def initialize(self, backend):
+        results, errors = self.request(backend, {"action": "preview", "operation": "initialize"})
+        self.assertFalse(errors)
+        results, errors = self.request(backend, {"action": "apply", "token": results[0]["token"]})
+        self.assertFalse(errors)
+        self.assertEqual(results[0]["applied"]["status"], "committed")
+
     def test_real_bridge_preview_cancel_apply_and_one_use_tokens(self):
         backend = self.worker()
         results, errors = self.request(backend, {"action": "list"})
@@ -113,7 +120,10 @@ class DesktopTests(unittest.TestCase):
         source = results[0]["skills"][0]["path"]
         home = Path(results[0]["home"])
         content = Path(source).read_bytes()
-        plan = {"action": "preview", "operation": "share", "paths": [source], "tools": ["codex"]}
+        self.assertTrue(results[0]["initializationRequired"])
+        self.initialize(backend)
+        plan = {"action": "preview", "operation": "register", "paths": [source],
+                "environmentIds": ["codex"], "instances": [{"instance_id": "codex", "client": "codex"}]}
         results, errors = self.request(backend, plan)
         self.assertFalse(errors)
         token = results[0]["token"]
@@ -138,7 +148,8 @@ class DesktopTests(unittest.TestCase):
         results, _ = self.request(backend, {"action": "list"})
         old_home = Path(results[0]["home"])
         source = results[0]["skills"][0]["path"]
-        results, errors = self.request(backend, {"action": "preview", "operation": "share", "paths": [source], "tools": ["codex"]})
+        self.initialize(backend)
+        results, errors = self.request(backend, {"action": "preview", "operation": "register", "paths": [source]})
         self.assertFalse(errors)
         token = results[0]["token"]
         self.assertTrue(backend.reset())
@@ -248,7 +259,15 @@ sys.stdin.readline();sys.stdout.write('x'*8192);sys.stdout.flush();time.sleep(.1
         self.assertEqual(content.property("dialog"), "details")
         QTest.keyClick(window, Qt.Key.Key_Escape)
         self.assertEqual(content.property("dialog"), "")
-        content.sampleView("preview")
+        self.assertFalse(content.property("canWrite"))
+        content.setupCatalog()
+        self.wait(lambda: not backend.busy)
+        self.assertGreater(json.loads(content.captureState(""))["previewChanges"], 0)
+        content.approve()
+        self.wait(lambda: not backend.busy and content.property("canWrite"))
+        content.sampleView("targets")
+        content.selectConfiguredLocal()
+        content.submitShare()
         self.wait(lambda: not backend.busy)
         self.assertGreater(json.loads(content.captureState(""))["previewChanges"], 0)
         content.cancelDialog()

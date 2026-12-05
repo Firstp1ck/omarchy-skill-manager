@@ -59,7 +59,7 @@ class LayoutContractTests(unittest.TestCase):
         main = (QML / "SkillContent.qml").read_text()
         workspace = (QML / "Workspace.qml").read_text()
         share = (QML / "ShareDialog.qml").read_text()
-        self.assertIn('text: "Link from path…"; enabled: !root.busy; onClicked: root.beginShare(true)', main)
+        self.assertIn('text: "Link from path…"; enabled: !root.busy && root.canWrite; onClicked: root.beginShare(true)', main)
         self.assertIn('text: "Scope & sources"; primary: root.tab === 5', main)
         self.assertIn('text: "Use scope and scan"', workspace)
         self.assertIn("view.host.loadWorkspace(", workspace)
@@ -131,9 +131,11 @@ class LayoutContractTests(unittest.TestCase):
     def test_library_explains_repairs_and_legacy_removal(self):
         main = (QML / "SkillContent.qml").read_text()
         self.assertIn('text: "Recheck links…"', main)
-        self.assertIn('root.hasLegacySelection ? "Review removal…" : "Unlink…"', main)
-        self.assertIn("deletes unchanged managed copies", main)
-        self.assertIn("Unlink removes all managed links", main)
+        self.assertIn('text: "Legacy cleanup…"', main)
+        self.assertIn("Cleanup reviews unchanged managed copies", main)
+        self.assertIn("Unlink targets selected environments and retains", main)
+        self.assertIn('root.beginShare(false, "detach")', main)
+        self.assertIn('root.libraryAction("forget")', main)
         self.assertIn("Source edits are already live", main)
         self.assertIn('root.detailRow.mode === "copy" ? "Legacy copies for: "', main)
 
@@ -152,8 +154,11 @@ class LayoutContractTests(unittest.TestCase):
         self.assertIn("does not prove that a skill is disabled", tools)
         self.assertIn("does not remove pre-existing restrictions", tools)
         self.assertIn("not a general undo history", tools)
-        for operation in ("disable", "enable", "recover"):
-            self.assertIn(f'operation: "{operation}"', tools)
+        self.assertNotIn('operation: "disable"', tools)
+        self.assertNotIn('operation: "enable"', tools)
+        self.assertIn('operation: "recover"', tools)
+        self.assertIn('"legacy-enable" : "legacy-restore"', tools)
+        self.assertIn('view.recovery.status === "recoverable"', tools)
 
     def test_live_link_risks_are_visible_before_preview(self):
         share = (QML / "ShareDialog.qml").read_text()
@@ -173,7 +178,6 @@ class LayoutContractTests(unittest.TestCase):
         files = {
             "omarchy_skills/qml/SkillContent.qml": ["Search skills", "Skill name", "New directory path", "Description", "Skill folder or Markdown file path"],
             "omarchy_skills/qml/Workspace.qml": ["Project directory", "Collection folder to scan"],
-            "omarchy_skills/qml/Tools.qml": ["Exact skill name"],
             "omarchy_skills/qml/ShareDialog.qml": ["Original skill path"],
         }
         for name, labels in files.items():
@@ -184,13 +188,13 @@ class LayoutContractTests(unittest.TestCase):
 
     def test_accessible_actions_and_selection_states(self):
         button = (QML / "ActionButton.qml").read_text()
-        share = (QML / "ShareDialog.qml").read_text()
         browser = (QML / "Browser.qml").read_text()
         self.assertIn("Accessible.onPressAction: if (root.enabled) root.clicked()", button)
-        self.assertIn("Accessible.role: Accessible.CheckBox", share)
-        self.assertIn("Accessible.checked: primary", share)
-        self.assertIn("Accessible.name: modelData.name", share)
-        self.assertIn("Accessible.onToggleAction: if (enabled) clicked()", share)
+        selector = (QML / "EnvironmentSelector.qml").read_text()
+        self.assertIn("Accessible.role: Accessible.CheckBox", selector)
+        self.assertIn("Accessible.checked: primary", selector)
+        self.assertIn('Accessible.name: environment.spec.client + " · " + environment.spec.instance_id', selector)
+        self.assertIn("Accessible.onToggleAction: if (enabled) clicked()", selector)
         self.assertIn("Accessible.role: invalid ? Accessible.Button : Accessible.CheckBox", browser)
         self.assertIn("Accessible.checkable: !invalid", browser)
         self.assertIn("Accessible.onPressAction: view.host.pick(modelData, !chosen)", browser)

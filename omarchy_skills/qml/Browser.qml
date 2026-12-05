@@ -9,7 +9,7 @@ ColumnLayout {
     readonly property var theme: host.theme
     spacing: view.theme.space(10)
     function harnessName(tool) {
-        return ({ pi: "Pi", opencode: "OpenCode", claude: "Claude Code", cursor: "Cursor", codex: "Codex CLI" })[tool] || tool
+        return ({ pi: "Pi", opencode: "OpenCode", claude: "Claude Code", cursor: "Cursor", codex: "Codex CLI" })[tool] || view.host.environmentName(tool)
     }
     RowLayout {
         Layout.fillWidth: true
@@ -47,7 +47,7 @@ ColumnLayout {
         Controls.ScrollBar.vertical: Controls.ScrollBar {}
         delegate: Rectangle {
             id: row
-            objectName: "skillRow-" + modelData.name
+            objectName: "skillRow-" + (view.host.tab === 1 ? view.host.key(modelData) : modelData.name)
             required property var modelData
             readonly property bool chosen: view.host.selected[view.host.key(modelData)] === true
             readonly property bool invalid: !!modelData.errors && modelData.errors.length > 0
@@ -139,6 +139,7 @@ ColumnLayout {
                     maximumLineCount: 2
                     elide: Text.ElideRight
                 }
+                Label { theme: view.theme; Layout.fillWidth: true; text: "Runtime: not verified"; color: view.host.secondaryText; font.pixelSize: view.theme.font.caption }
                 Label { theme: view.theme;
                     Layout.fillWidth: true
                     text: view.host.displayPath(row.modelData.path || row.modelData.source)
@@ -167,7 +168,7 @@ ColumnLayout {
             color: view.host.secondaryText
             text: view.host.busy ? "Loading skills…"
                 : view.host.rows.length > 0 ? "No search results. Clear or change the search to see your skills."
-                : view.host.tab === 1 ? "No catalog entries in this scope. Select a skill in All skills, then link it."
+                : view.host.tab === 1 ? "No catalog entries in this scope. Select a skill in All skills, then add it to the catalog or link it."
                 : "No skills found in the scanned locations. Scan a collection in Scope & sources, or use Link from path… for one skill."
         }
     }

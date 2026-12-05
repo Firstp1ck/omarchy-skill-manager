@@ -22,7 +22,10 @@ Item {
     property string importPath: ""
     property var inventoryData: ({ skills: [], library: [], policy_operations: [], warnings: [] })
     property var selected: ({})
-    property var targetTools: ["pi", "opencode", "claude", "cursor", "codex"]
+    property var targetEnvironments: []
+    property var instances: []
+    property bool catalogOnly: false
+    property string linkOperation: "attach"
     property var preview: null
     property var detailRow: null
     property var validationResult: null
@@ -39,9 +42,57 @@ Item {
     })
     readonly property var selectedRows: rows.filter(function(row) { return root.selected[root.key(row)] === true })
     readonly property bool hasLegacySelection: selectedRows.some(function(row) { return row.mode === "copy" })
+    readonly property var recovery: inventoryData.recovery || ({ writes_blocked: false, status: "absent", pending: false })
+    // QVariantMap turns a null schema version into undefined in Qt; the setup flags remain explicit booleans.
+    readonly property bool protocolReady: inventoryData.initializationRequired !== undefined && inventoryData.migrationRequired !== undefined
+    readonly property bool canWrite: protocolReady && inventoryData.schemaVersion === 2 && !inventoryData.readOnly && !recovery.writes_blocked
+    readonly property bool canLegacyWrite: inventoryData.schemaVersion === 1 && !recovery.writes_blocked
+    readonly property var environments: inventoryData.environments ? (inventoryData.environments.environments || []).slice().sort(function(a, b) {
+        return Number(b.configured) - Number(a.configured) || a.spec.instance_id.localeCompare(b.spec.instance_id)
+    }) : []
+    readonly property var configuredLocal: inventoryData.configuredLocal || []
+    readonly property string writeBlockReason: recovery.writes_blocked
+        ? (recovery.write_block_reason || "An interrupted operation needs attention. Open Recovery to inspect its exact paths.")
+        : inventoryData.initializationRequired ? "Initialize the catalog before registering or linking skills. Scanning remains read-only."
+        : inventoryData.migrationRequired ? "Review migration before changing links. Existing skills remain available for inspection."
+        : !protocolReady ? "This backend does not provide the catalog setup protocol. Update the backend before changing links."
+        : "This inventory is read-only. Rescan to check its current state."
     readonly property string scopeLabel: project ? "Project: " + displayPath(project) : "User-wide · all projects"
 
-    function key(row) { return row.id || row.name }
+    function key(row) { return tab === 1 ? (row.source_id || row.id || row.source) : (row.id || row.path) }
+    function sourceIds() { return selectedRows.map(function(row) { return row.source_id || row.id }) }
+    function environmentName(id) {
+        let entry = environments.find(function(item) { return item.spec.instance_id === id })
+        return entry ? entry.spec.client + " · " + entry.spec.instance_id : id
+    }
+    function capability(entry, operation) {
+        return (entry.capabilities || []).find(function(item) { return item.operation === operation }) || ({ status: "unknown", reason: "No capability observation available" })
+    }
+    function attachmentText(environmentId) {
+        if (tab !== 1) return ""
+        return selectedRows.map(function(row) {
+            let bindings = (row.bindings || []).filter(function(binding) { return binding.environment_id === environmentId })
+            return row.name + " · " + displayPath(row.source) + ": " + (bindings.length ? bindings.map(function(binding) {
+                return binding.exposure + (binding.intent === "on" ? " · link requested" : " · inherit")
+            }).join(", ") : "no recorded binding")
+        }).join("\n")
+    }
+    function provenanceText(row) {
+        return (row.provenance || row.locations || []).map(function(origin) {
+            return typeof origin === "string" ? origin : origin.path || origin.source || "Unspecified origin"
+        }).join("\n") || "No additional provenance recorded."
+    }
+    function bindingText(row) {
+        return (row.bindings || []).map(function(binding) {
+            let label = root.environmentName(binding.environment_id) + " · " + binding.scope + " · " + binding.exposure
+            label += binding.intent === "on" ? " · link requested" : " · inherit"
+            if (binding.root) label += "\nLogical root: " + binding.root.logical + "\nPhysical root: " + binding.root.physical
+            return label
+        }).join("\n\n") || "No recorded environment bindings."
+    }
+    function setupCatalog() {
+        requestPreview({ operation: inventoryData.initializationRequired ? "initialize" : "migrate" })
+    }
     function displayPath(value) {
         let path = String(value || "")
         let home = String(inventoryData.home || "")
@@ -99,9 +150,18 @@ Item {
         backend.send(value)
     }
     function requestPreview(value) {
+        if (busy) return
+        let setup = value.operation === "initialize" || value.operation === "migrate"
+        let legacy = value.operation === "legacy-remove" || value.operation === "legacy-enable"
+        if (value.operation !== "recover" && !(setup ? !recovery.writes_blocked && protocolReady : legacy ? canLegacyWrite : canWrite)) {
+            messageError = true
+            message = writeBlockReason
+            return
+        }
         preview = null
         token = ""
         value.action = "preview"
+        if (instances.length) value.instances = instances
         request(value)
     }
     function loadWorkspace(nextProject, nextSource, keepMessage) {
@@ -112,7 +172,9 @@ Item {
         selected = ({})
         requestedSource = nextSource
         preserveNotice = keepMessage === true
-        request({ action: "list", project: nextProject, sources: nextSource ? [nextSource] : [] })
+        let scan = { action: "list", project: nextProject, sources: nextSource ? [nextSource] : [] }
+        if (instances.length) scan.instances = instances
+        request(scan)
     }
     function refresh(keepMessage) { loadWorkspace(project, sourceRoot, keepMessage) }
     function navigate(index) {
@@ -146,28 +208,46 @@ Item {
         detailRow = row
         dialog = "details"
     }
-    function beginShare(importing) {
+    function beginShare(importing, operation) {
         if (busy || (!importing && selectedRows.length === 0)) return
+        if (!canWrite) { messageError = true; message = writeBlockReason; return }
+        catalogOnly = false
+        linkOperation = operation || "attach"
+        targetEnvironments = []
         dialog = importing ? "import" : "share"
     }
-    function toggleTool(tool) {
-        let next = targetTools.slice()
-        let index = next.indexOf(tool)
+    function toggleEnvironment(id) {
+        let next = targetEnvironments.slice()
+        let index = next.indexOf(id)
         if (index >= 0) next.splice(index, 1)
-        else next.push(tool)
-        targetTools = next
+        else next.push(id)
+        targetEnvironments = next
     }
+    function selectConfiguredLocal() { targetEnvironments = configuredLocal.slice() }
     function submitShare() {
-        if (dialog === "import") {
-            requestPreview({ operation: "share", paths: [importPath.trim()], tools: targetTools })
-        } else if (tab === 1) {
-            libraryAction("sync")
+        if (busy || !canWrite) return
+        if (!catalogOnly && targetEnvironments.length === 0) return
+        if (dialog === "import" || tab === 0) {
+            let operation = { operation: "register", paths: dialog === "import" ? [importPath.trim()] : selectedRows.map(function(row) { return row.path }) }
+            if (!catalogOnly) operation.environmentIds = targetEnvironments.slice()
+            requestPreview(operation)
         } else {
-            requestPreview({ operation: "share", paths: selectedRows.map(function(row) { return row.path }), tools: targetTools })
+            libraryAction(linkOperation, true)
         }
     }
-    function libraryAction(operation) {
-        requestPreview({ operation: operation, names: selectedRows.map(function(row) { return row.name }), tools: targetTools })
+    function registerSelected() {
+        requestPreview({ operation: "register", paths: selectedRows.map(function(row) { return row.path }) })
+    }
+    function libraryAction(operation, targeted) {
+        let request = { operation: operation, sourceIds: sourceIds() }
+        if (targeted) {
+            if (targetEnvironments.length === 0) return
+            request.environmentIds = targetEnvironments.slice()
+        }
+        requestPreview(request)
+    }
+    function legacyRemove() {
+        requestPreview({ operation: "legacy-remove", names: selectedRows.map(function(row) { return row.name }) })
     }
     function approve() {
         if (busy || token === "") return
@@ -186,7 +266,7 @@ Item {
             messageError = false
             message = "Preview cancelled. No changes from this preview were applied."
         }
-        Qt.callLater(function() { if (root.tab < 2) searchField.forceActiveFocus() })
+        Qt.callLater(function() { if (root.tab < 2 && !root.dialog && !root.preview) searchField.forceActiveFocus() })
     }
     function sampleView(view) {
         if (!demo || busy) return "refused"
@@ -275,10 +355,11 @@ Item {
                         Label { theme: root.theme; text: root.hostLabel + (root.demo ? "  /  SAMPLE DATA" : ""); color: root.theme.accent; font.pixelSize: root.theme.font.caption }
                     }
                     Item { Layout.fillWidth: true }
-                    ActionButton { theme: root.theme; text: "Link from path…"; enabled: !root.busy; onClicked: root.beginShare(true) }
+                    ActionButton { theme: root.theme; text: "Link from path…"; enabled: !root.busy && root.canWrite; onClicked: root.beginShare(true) }
                     ActionButton { theme: root.theme; text: "+ New skill"; enabled: !root.busy; primary: root.tab === 2; onClicked: root.navigate(2) }
                     ActionButton { theme: root.theme; text: "Close"; onClicked: root.close() }
                 }
+                StartupBanner { Layout.fillWidth: true; host: root }
                 Field { theme: root.theme;
                     id: searchField
                     objectName: "skillSearch"
@@ -303,7 +384,7 @@ Item {
                         Item { Layout.preferredHeight: root.theme.space(14) }
                         ActionButton { theme: root.theme; Layout.fillWidth: true; text: "Scope & sources"; primary: root.tab === 5; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(5) }
                         ActionButton { theme: root.theme; Layout.fillWidth: true; text: "Validate"; primary: root.tab === 3; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(3) }
-                        ActionButton { theme: root.theme; Layout.fillWidth: true; text: "Restrictions"; primary: root.tab === 4; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(4) }
+                        ActionButton { theme: root.theme; Layout.fillWidth: true; text: "Recovery & legacy"; primary: root.tab === 4; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(4) }
                         Item { Layout.fillHeight: true }
                         Label { theme: root.theme; Layout.fillWidth: true; text: root.project ? "PROJECT SCOPE" : "USER-WIDE"; color: root.theme.accent; font.pixelSize: root.theme.font.caption; font.bold: true }
                         Label { theme: root.theme; Layout.fillWidth: true; text: root.project ? root.displayPath(root.project) : "Applies across projects"; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall; maximumLineCount: 3; elide: Text.ElideMiddle }
@@ -335,7 +416,7 @@ Item {
                                 ActionButton { theme: root.theme;
                                     text: "Preview creation"
                                     primary: true
-                                    enabled: !root.busy && createName.text.trim() !== "" && createPath.text.trim() !== "" && createDescription.text.trim() !== ""
+                                    enabled: !root.busy && root.canWrite && createName.text.trim() !== "" && createPath.text.trim() !== "" && createDescription.text.trim() !== ""
                                     onClicked: root.requestPreview({ operation: "create", name: createName.text.trim(), path: createPath.text.trim(), description: createDescription.text })
                                 }
                             }
@@ -364,8 +445,8 @@ Item {
                     Layout.fillWidth: true
                     visible: root.tab === 1 && root.selectedRows.length > 0
                     text: root.hasLegacySelection
-                        ? "Selection includes legacy copies. Recheck and linking are unavailable. Review removal deletes unchanged managed copies and any selected managed links, not originals."
-                        : "Recheck links reviews source checks and repairs before writing. Source edits are already live. Unlink removes all managed links for these entries in this scope and their catalog records, not originals."
+                        ? "Selection includes legacy copies. Cleanup reviews unchanged managed copies; original sources stay in place."
+                        : "Source edits are already live. Unlink targets selected environments and retains the source catalog entry. Forget removes an unlinked catalog entry, never its original files."
                     color: root.hasLegacySelection ? root.theme.urgent : root.secondaryText
                     font.pixelSize: root.theme.font.bodySmall
                 }
@@ -384,10 +465,13 @@ Item {
                         Layout.fillWidth: true
                         spacing: root.theme.space(6)
                     ActionButton { theme: root.theme; text: "Details…"; visible: root.tab < 2 && root.selectedRows.length === 1; enabled: !root.busy; onClicked: root.showDetails(root.selectedRows[0]) }
-                    ActionButton { theme: root.theme; text: "Recheck links…"; visible: root.tab === 1 && root.selectedRows.length > 0; enabled: !root.busy && !root.hasLegacySelection; onClicked: root.libraryAction("update") }
-                    ActionButton { theme: root.theme; text: root.hasLegacySelection ? "Review removal…" : "Unlink…"; danger: true; visible: root.tab === 1 && root.selectedRows.length > 0; enabled: !root.busy; onClicked: root.libraryAction("remove") }
+                    ActionButton { theme: root.theme; text: "Recheck links…"; visible: root.tab === 1 && root.selectedRows.length > 0; enabled: !root.busy && root.canWrite && !root.hasLegacySelection; onClicked: root.libraryAction("recheck") }
+                    ActionButton { theme: root.theme; text: "Unlink…"; visible: root.tab === 1 && root.selectedRows.length > 0 && !root.hasLegacySelection; enabled: !root.busy && root.canWrite; onClicked: root.beginShare(false, "detach") }
+                    ActionButton { theme: root.theme; text: "Forget…"; danger: true; visible: root.tab === 1 && root.selectedRows.length > 0 && !root.hasLegacySelection; enabled: !root.busy && root.canWrite; onClicked: root.libraryAction("forget") }
+                    ActionButton { theme: root.theme; objectName: "cleanupLegacy"; text: "Legacy cleanup…"; danger: true; visible: root.tab === 1 && root.selectedRows.length > 0 && (root.hasLegacySelection || root.inventoryData.schemaVersion === 1); enabled: !root.busy && (root.canWrite || root.canLegacyWrite); onClicked: root.canLegacyWrite ? root.legacyRemove() : root.libraryAction("legacy-cleanup") }
+                    ActionButton { theme: root.theme; text: "Add to catalog…"; visible: root.tab === 0; enabled: !root.busy && root.canWrite && root.selectedRows.length > 0; onClicked: root.registerSelected() }
                     ActionButton { theme: root.theme; text: "Rescan"; enabled: !root.busy; onClicked: root.refresh() }
-                    ActionButton { theme: root.theme; text: root.tab === 1 ? "Link to tools…" : "Link selected…"; visible: root.tab < 2; primary: true; enabled: !root.busy && root.selectedRows.length > 0 && !root.hasLegacySelection; onClicked: root.beginShare(false) }
+                    ActionButton { theme: root.theme; text: root.tab === 1 ? "Link to environments…" : "Link selected…"; visible: root.tab < 2; primary: true; enabled: !root.busy && root.canWrite && root.selectedRows.length > 0 && !root.hasLegacySelection; onClicked: root.beginShare(false) }
                     }
                 }
             }
@@ -419,9 +503,14 @@ Item {
                             Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? (root.detailRow.description || root.detailRow.integrity || "") : "" }
                             Label { theme: root.theme; text: "Source"; font.bold: true }
                             Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? root.displayPath(root.detailRow.path || root.detailRow.source) : ""; color: root.theme.accent }
-                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? (root.detailRow.tools ? "Found for: " + (root.detailRow.tools.join(", ") || "no tool locations") : (root.detailRow.mode === "copy" ? "Legacy copies for: " : "Managed links for: ") + ((root.detailRow.owned_targets || []).join(", ") || "none")) : ""; color: root.secondaryText }
-                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow && root.detailRow.errors ? root.detailRow.errors.join("\n\n") : ""; color: root.theme.urgent }
-                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow && root.detailRow.warnings ? root.detailRow.warnings.join("\n\n") : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? (root.detailRow.tools ? "Found for: " + (root.detailRow.tools.join(", ") || "no tool locations") : (root.detailRow.mode === "copy" ? "Legacy copies for: " : "Recorded target bindings for: ") + ((root.detailRow.owned_targets || []).join(", ") || "none")) : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; visible: text !== ""; text: root.detailRow && root.detailRow.errors ? root.detailRow.errors.join("\n\n") : ""; color: root.theme.urgent }
+                            Label { theme: root.theme; Layout.fillWidth: true; visible: text !== ""; text: root.detailRow && root.detailRow.warnings ? root.detailRow.warnings.join("\n\n") : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; visible: root.tab === 1 && root.inventoryData.schemaVersion === 2; text: root.detailRow ? "Source ID: " + (root.detailRow.source_id || root.detailRow.id || "unknown") : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; visible: root.tab === 1; text: root.detailRow ? "Environment bindings:\n" + root.bindingText(root.detailRow) : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? "Provenance:\n" + root.provenanceText(root.detailRow) : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; visible: root.tab === 1; text: root.detailRow ? "Observed exposure: " + (root.detailRow.exposure || "not verified") + " · Source kind: " + (root.detailRow.source_kind || root.detailRow.mode || "unknown") : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: "Exposure: environments sharing a physical skill root can discover the same link. Removing one binding retains the link while another binding needs it. Runtime: not verified."; color: root.secondaryText }
                             Label { theme: root.theme; Layout.fillWidth: true; text: "Discovery is not proof of runtime enablement. Review tool-specific instructions before reuse."; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall }
                         }
                     }
