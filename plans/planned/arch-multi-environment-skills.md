@@ -224,6 +224,8 @@ Phases 1 and 2 may be independent workstreams after phase 0 establishes their sh
 
 ### Arch/KDE acceptance environment
 
+Acceptance inputs: Matt Pocock skills were downloaded at `f72828b1963140a33111a18bb3c4c64ebac305bc`. All 40 discovered `SKILL.md` files pass the manager's read-only validation. A 221-file SHA-256/mode manifest is retained at `/mnt/SSD_NVME_4TB/Development/Reviews/omarchy-skill-manager/acceptance-inputs/mattpocock-manifest.json`. No skill instructions or scripts were executed. This prepares inputs only; guest installation and client enforcement are still unverified.
+
 Use a dedicated VM named `skill-manager-arch-plasma` with all new writable state beneath `/mnt/SSD_NVME_4TB/Development/VMs/skill-manager-arch-plasma/`, including disks, overlays, firmware variables, TPM state, seeds and logs. Before first boot, run `t3-vm-check` and verify emulator-level memory/disk limits. Run provisioning, image operations and complete VM harnesses through `t3-build`; a budgeted `virsh` client alone does not constrain a service-owned emulator. Leave existing VMs untouched. Store retained verification evidence beneath `/mnt/SSD_NVME_4TB/Development/Reviews/omarchy-skill-manager/`. The user's VM installation authorization does not authorize host installs, desktop restarts, publication or copying live credentials into the guest. Use supported secret entry only if authentication becomes necessary.
 
 ## Council decisions and finding disposition
