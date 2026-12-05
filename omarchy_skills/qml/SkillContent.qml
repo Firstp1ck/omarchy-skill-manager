@@ -223,7 +223,24 @@ Item {
     }
     function runtimeFieldText(field) {
         if (!field) return "Not inspected"
-        return JSON.stringify(field, null, 2)
+        if (field.profile_present !== true) return "No saved profile · use the global fallback"
+        if (field.present !== true) return "No saved selection field · setup-skills setup is required"
+        return runtimeValueText(field.value)
+    }
+    function runtimeValueText(value) {
+        if (value == null) return "Whole-profile inheritance (null)"
+        if (value.length === 0) return "Select none (empty list)"
+        return "Complete name list:\n" + value.join("\n")
+    }
+    function runtimeProfileLabel(profile) {
+        if (!profile) return "Profile not inspected"
+        return profile.scope === "global" ? "Global default" : "Exact model default · " + profile.provider + " / " + (profile.modelId || profile.model_id)
+    }
+    function runtimeStructuralText(effects) {
+        return (effects || []).map(function(effect) {
+            return effect.path[0] === "version" ? "Settings format version becomes " + effect.after
+                : "Settings structure: " + effect.path.join(" / ") + " → " + JSON.stringify(effect.after)
+        }).join("\n")
     }
     function changeRuntimeField(value) {
         if (busy || ["restore-before", "preserve-external"].indexOf(value) < 0) return

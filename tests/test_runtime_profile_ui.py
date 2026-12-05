@@ -79,7 +79,7 @@ def serve_fixture(log_path):
             else:
                 preview["runtimeProfile"] = {**metadata(request["profile"]), "after": field(request["desired"]),
                     "preservedNames": [] if request["removeUnavailable"] else ["missing"],
-                    "removedNames": request["removedNamesConfirmed"], "structuralEffects": {"versionMayChange": True}}
+                    "removedNames": request["removedNamesConfirmed"], "structuralEffects": [{"path": ["version"], "after": 8}]}
             result = {"preview": preview, "token": "fixture-token"}
         else:
             raise ValueError("Fixture action not supported")
@@ -284,6 +284,18 @@ class RuntimeProfileUITests(unittest.TestCase):
             self.assertFalse(content.property("canApprovePreview"), missing)
         self.js("workspace.previewOperation='attach'; workspace.preview=" + json.dumps(base))
         self.assertFalse(content.property("canApprovePreview"))
+
+    def test_named_selection_statuses_keep_complete_values_without_field_internals(self):
+        window, content, backend = self.window()
+        self.begin(window, content); self.inspect(window, backend)
+        label = self.item(window, "runtimeCurrentValue").property("text")
+        self.assertIn("review\nmissing", label)
+        for internal in ("fingerprint", "profile_present", '"present"'):
+            self.assertNotIn(internal, label)
+        self.assertEqual(self.js("workspace.runtimeFieldText(" + json.dumps(field(None)) + ")"), "Whole-profile inheritance (null)")
+        self.assertEqual(self.js("workspace.runtimeFieldText(" + json.dumps(field([])) + ")"), "Select none (empty list)")
+        self.assertIn("No saved profile", self.js("workspace.runtimeFieldText({profile_present:false,present:false,value:null})"))
+        self.assertIn("No saved selection field", self.js("workspace.runtimeFieldText({profile_present:true,present:false,value:null})"))
 
 
 @unittest.skipUnless(ui.HAS_QT, "Install optional GUI dependencies for runtime transport checks")

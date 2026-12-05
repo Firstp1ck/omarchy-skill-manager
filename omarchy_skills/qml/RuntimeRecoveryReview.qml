@@ -19,8 +19,8 @@ ColumnLayout {
         else if (y + item.height > flick.contentY + flick.height) flick.contentY = Math.min(flick.contentHeight - flick.height, y + item.height - flick.height)
     }
     Label { theme: view.theme; Layout.fillWidth: true; font.bold: true; text: "Runtime field and filesystem recovery"; color: view.theme.accent }
-    Label { theme: view.theme; Layout.fillWidth: true; text: "Store: " + (view.recovery.store || "unavailable") + "\nExact recorded profile: " + JSON.stringify(view.recovery.profile || ({})) + "\nExternal progress: " + (view.recovery.externalProgress || "unknown") + " · Field state: " + (view.recovery.fieldState || "unknown"); wrapMode: Text.WrapAnywhere; color: view.host.secondaryText }
-    Label { theme: view.theme; Layout.fillWidth: true; text: "Observed field / store evidence:\n" + JSON.stringify(view.recovery.observed || ({}), null, 2); color: view.host.secondaryText; wrapMode: Text.WrapAnywhere }
+    Label { theme: view.theme; Layout.fillWidth: true; text: "Store: " + (view.recovery.store || "unavailable") + "\n" + view.host.runtimeProfileLabel(view.recovery.profile) + "\nExternal progress: " + (view.recovery.externalProgress || "unknown") + " · Field state: " + (view.recovery.fieldState || "unknown"); wrapMode: Text.WrapAnywhere; color: view.host.secondaryText }
+    Label { theme: view.theme; Layout.fillWidth: true; text: "Observed whole selection\n" + view.host.runtimeFieldText(view.recovery.observed); color: view.host.secondaryText; wrapMode: Text.WrapAnywhere }
     Dropdown {
         theme: view.theme; objectName: "runtimeFieldDisposition"; Layout.fillWidth: true; label: "Whole-field recovery"; value: view.host.runtimeFieldDisposition
         options: [{value: "restore-before", label: "Restore recorded before field"}, {value: "preserve-external", label: "Preserve observed external field"}]

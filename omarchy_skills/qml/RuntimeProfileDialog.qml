@@ -192,7 +192,7 @@ ColumnLayout {
                     onActiveFocusChanged: view.reveal(this); onClicked: view.removeUnavailable = !view.removeUnavailable
                 }
                 Label { theme: view.theme; Layout.fillWidth: true; visible: !view.unavailableChoiceComplete; text: "Inheritance or selecting none removes unavailable saved names. Confirm their exact removal above, or retain an explicit list."; color: view.theme.urgent }
-                Label { theme: view.theme; Layout.fillWidth: true; text: "Proposed whole value: " + JSON.stringify(view.desired); wrapMode: Text.WrapAnywhere; color: view.theme.accent }
+                Label { theme: view.theme; Layout.fillWidth: true; text: "Proposed whole selection\n" + view.host.runtimeValueText(view.desired); wrapMode: Text.WrapAnywhere; color: view.theme.accent }
                 ActionButton {
                     theme: view.theme; objectName: "confirmWholeRuntimeProfile"; Layout.fillWidth: true; leftAlign: true
                     text: (primary ? "☑  " : "☐  ") + "Replace this whole saved profile with the proposed value"

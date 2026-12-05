@@ -22,7 +22,9 @@ ColumnLayout {
     }
     Label { theme: view.theme;
         Layout.fillWidth: true
-        text: view.host.preview ? view.changeCount + " planned path changes · " + (view.host.preview.project ? "Project: " + view.host.displayPath(view.host.preview.project) : "User-wide") + " · Not applied" : ""
+        text: view.host.preview ? (view.host.previewOperation === "runtime-profile" ? "Whole saved profile update · shared across projects · awaiting approval"
+            : view.host.previewOperation === "runtime-recovery" ? "Runtime field and filesystem recovery · awaiting approval"
+            : view.changeCount + " planned path changes · " + (view.host.preview.project ? "Project: " + view.host.displayPath(view.host.preview.project) : "User-wide") + " · Not applied") : ""
         color: view.theme.accent
     }
     Controls.ScrollView {
