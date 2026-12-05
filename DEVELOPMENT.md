@@ -8,7 +8,7 @@ Contributor-only architecture, protocol, testing, and release information.
 
 Skill Manager is GUI-only. New sharing creates links to unchanged original skills and preserves declared names. It neither converts harness-specific instructions nor certifies runtime compatibility. Existing directory-root links are respected without any .dotfiles assumption.
 
-The user explicitly waived delegated implementation workers and independent reviewer runs for this project. Tests and self-review are not independent review evidence.
+The current staged Arch implementation uses Sol workers and Sol reviews. Tests and self-review are not independent review evidence.
 
 ## Components
 
@@ -22,10 +22,12 @@ The user explicitly waived delegated implementation workers and independent revi
 | manager.py | Metadata catalog, original-source linking, standalone adapters, recheck/unlink and legacy cleanup |
 | policy.py / jsonc.py | Conservative native restriction settings and exact restoration |
 | gui.py | Bounded private stdio protocol and exact-plan approval tokens |
-| SkillManager.qml / ui/ | Native navigation, selection, linking, warning and confirmation views |
+| SkillManager.qml / ui/Backend.qml | Omarchy layer-shell wrapper and Quickshell transport |
+| omarchy_skills/qml/ | Shared presentation, injected theme, portable Qt Quick controls and desktop window |
+| desktop.py / desktop_transport.py | Optional PySide6 window host and bounded QProcess transport |
 | scripts/ | Contributor-only validation and reproducible source packaging |
 
-`bin/skill-manager-backend` is private to the QML panel. There is no public console command or module launcher.
+`bin/skill-manager-backend` is private to the GUI. `skill-manager` is a GUI launcher, with a matching checkout script in `bin/`. There is no public management CLI or module launcher. Core and private-backend imports do not require Qt.
 
 ## Catalog and source identity
 
@@ -64,22 +66,34 @@ python3 -m unittest discover -s tests -v
 python3 -m compileall -q omarchy_skills tests
 python3 scripts/release.py
 omarchy plugin validate .
-python3 scripts/lint_qml.py
+python3 scripts/lint_qml.py --require-omarchy
 python3 scripts/release.py --build
 ```
 
 Tests use temporary homes/projects and sample skills. Coverage includes all five destinations, no-copy content invariants, live edits, source disappearance, link repair, replaced links, staging cleanup, standalone adapters, legacy data, compatibility warnings, root retargets, rollback/recovery, exact GUI tokens, GUI-only packaging and archive reproducibility.
 
-The QML linter reports known engine metadata gaps separately. Color/Style exceptions must match exact verified expressions, not arbitrary similarly named properties. Live UI checks remain separate from static lint. Never launch a second Quickshell instance to test this plugin.
+`python3 scripts/lint_qml.py` always checks the shared QML and checks the wrapper when Omarchy imports are available. `--require-omarchy` makes missing wrapper imports a failing gate. The linter chooses Qt 6 rather than a Qt 5 `qmllint` found earlier on PATH; `QMLLINT` can select another Qt 6 executable. The QML linter reports known engine metadata gaps separately. Color/Style exceptions must match exact verified expressions, not arbitrary similarly named properties. Live UI checks remain separate from static lint. Never launch a second Quickshell instance to test this plugin.
 
 The 0.5.2 native smoke test exercised keyboard search, selection, details, cancellation, explicit sample apply/unlink, project previews, invalid and mixed legacy states, and zero-change approval. Normal 1120 × 760 and narrow 760 × 640 logical panels were checked. Accessible field names, checkbox state and action handlers were inspected at runtime; full screen-reader interaction remains untested.
 
-The native UI follows the read-only omarchy-keybindings reference through shared Omarchy controls. A host component-cache issue may require a fresh versioned runtime path during local updates. Do not change packaged host code or restart the desktop without approval merely to work around a cache.
+The shared UI uses portable Qt Quick Controls with an injected theme. The Omarchy wrapper maps the shell palette, fonts, spacing and fills into that theme. A host component-cache issue may require a fresh versioned runtime path during local updates. Do not change packaged host code or restart the desktop without approval merely to work around a cache.
 
 ## Release and state boundaries
 
-The Omarchy release is a Git source bundle and needs no Python wheel build. PyYAML is an external system dependency. Build/validation scripts remain contributor tools, not an application CLI.
+The Omarchy release remains a Git source bundle. The ordinary desktop app also ships as a Python wheel with QML inside `omarchy_skills/qml`, a GUI entrypoint, a desktop entry and an icon. The [Arch recipe](packaging/arch/README.md) builds that wheel from the same source bundle. PyYAML is an external system dependency. Build/validation scripts remain contributor tools, not an application CLI.
 
 The release allowlist excludes state, adapters, caches, virtual environments and machine-local plans/reports/artifacts. Root README and other public docs must not link to excluded local evidence. The builder refuses to overwrite prior release artifacts.
 
-No public repository or marketplace submission is created by local validation. Native skill execution across every client remains unverified, and the user-authorized review waiver is not a marketplace approval.
+No public repository or marketplace submission is created by local validation. Native skill execution across every client remains unverified, and independent implementation review is not a marketplace approval.
+
+## Desktop transport and verification
+
+The standalone host starts the existing `gui.main` bridge through `QProcess`, with an argument list and the current interpreter. No shell or public management CLI is involved. It uses the same result shape, exact preview and one-use token rules as the panel. PySide6 is imported only by the optional desktop path.
+
+Only one request is active. Request IDs are strictly correlated, requests are capped at 1 MiB, and response lines at 32 MiB. Reads use 64 KiB chunks. Stderr never releases the request lock. A 60-second warning leaves the operation busy; the app waits for a response or process exit and refuses another operation or shutdown. A malformed stream closes stdin and drains the child without killing a potentially active apply. Idle reset also discards pending previews through EOF before starting a fresh bridge. On idle window close, EOF lets the bridge discard pending previews and clean up; bounded terminate/kill escalation applies only to idle shutdown. An interrupted response directs the user to recovery.
+
+Run the desktop checks with `QT_QPA_PLATFORM=offscreen python3 -m unittest discover -s tests -p 'test_desktop*.py' -v`. They use the bridge's temporary sample home, never real skills. Qt-dependent checks report a skip in core-only installations. Wheel checks require `python-build` and setuptools, and verify the actual archive's QML, desktop assets and GUI entrypoint. `python3 -m build --wheel --no-isolation` builds the standalone artifact. Use an isolated environment to install and launch it from outside the checkout.
+
+Offscreen checks cover keyboard search, row Space/Enter actions, dropdown selection, cancellation, sample apply/unlink, project previews, narrow rendering and busy-close behavior. They do not establish real Arch X11/Wayland integration, an Omarchy shell session, IME behavior or screen-reader operation. Keep those release gates explicit.
+
+The desktop package was built locally on EndeavourOS with Python 3.14 and Qt/PySide6 6.12.1. Its installed wheel was loaded from outside the checkout in isolated temporary homes and private D-Bus sessions. KWin's virtual backend exercised native Wayland `xdg_toplevel` and Qt's X11 backend over Xwayland at both required sizes, including sample preview/cancel/apply and busy close. The virtual Xwayland check needs `XWAYLAND_NO_GLAMOR=1` with KWin's software compositor; the initial GPU-buffer import failed before that adjustment. This is partial desktop evidence, not a clean Arch-system, GNOME, native Xorg or Omarchy-host acceptance result.

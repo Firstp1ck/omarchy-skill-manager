@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Lint QML, reporting only verified Omarchy dynamic-token metadata gaps separately."""
 from pathlib import Path
+import argparse
 import json
 import os
 import re
@@ -36,24 +37,39 @@ def known_metadata_warning(root: Path, warning: str) -> bool:
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--require-omarchy", action="store_true", help="fail when Omarchy wrapper imports are unavailable")
+    args = parser.parse_args()
     root = Path(__file__).resolve().parents[1]
     shell = Path(os.environ.get("OMARCHY_PATH", "/usr/share/omarchy")) / "shell"
-    binary = shutil.which("qmllint") or "/usr/lib/qt6/bin/qmllint"
-    if not shell.is_dir() or not Path(binary).is_file():
-        print(json.dumps({"status": "UNAVAILABLE", "reason": "Omarchy shell imports and qmllint are required"}))
+    binary = os.environ.get("QMLLINT") or ("/usr/lib/qt6/bin/qmllint" if Path("/usr/lib/qt6/bin/qmllint").is_file() else shutil.which("qmllint") or "")
+    if not Path(binary).is_file():
+        print(json.dumps({"status": "UNAVAILABLE", "reason": "qmllint is required"}))
         return 2
-    with tempfile.TemporaryDirectory(prefix="skill-manager-qml-imports-") as directory:
-        imports = Path(directory)
-        (imports / "qs").symlink_to(shell, target_is_directory=True)
-        files = ["SkillManager.qml", *[str(p.relative_to(root)) for p in sorted((root / "ui").glob("*.qml"))]]
-        result = subprocess.run([binary, "-I", str(imports), *files], cwd=root, capture_output=True, text=True, timeout=60)
-    warnings = [line for line in (result.stdout + result.stderr).splitlines() if line.startswith(("Warning:", "Error:"))]
+    shared = [str(p.relative_to(root)) for p in sorted((root / "omarchy_skills/qml").glob("*.qml"))]
+    for name in shared:
+        if re.search(r"^import (?:Quickshell|qs\.)", (root / name).read_text(), re.MULTILINE):
+            print(json.dumps({"status": "FAIL", "reason": "Shared QML imports an Omarchy dependency", "file": name}))
+            return 1
+    results = [subprocess.run([binary, *shared], cwd=root, capture_output=True, text=True, timeout=60)]
+    wrapper = "UNAVAILABLE: Omarchy shell imports are absent"
+    if shell.is_dir():
+        with tempfile.TemporaryDirectory(prefix="skill-manager-qml-imports-") as directory:
+            imports = Path(directory)
+            (imports / "qs").symlink_to(shell, target_is_directory=True)
+            files = ["SkillManager.qml", "ui/Backend.qml"]
+            results.append(subprocess.run([binary, "-I", str(imports), *files], cwd=root, capture_output=True, text=True, timeout=60))
+            wrapper = "CHECKED"
+    output = "\n".join(result.stdout + result.stderr for result in results)
+    warnings = [line for line in output.splitlines() if line.startswith(("Warning:", "Error:"))]
     unexpected = [line for line in warnings if not known_metadata_warning(root, line)]
-    passed = result.returncode == 0 and not unexpected
-    print(json.dumps({"status": "PASS" if passed else "FAIL", "exitCode": result.returncode,
+    passed = all(result.returncode == 0 for result in results) and not unexpected
+    missing_wrapper = args.require_omarchy and not shell.is_dir()
+    status = "INCOMPLETE" if passed and missing_wrapper else "PASS" if passed else "FAIL"
+    print(json.dumps({"status": status, "exitCodes": [result.returncode for result in results], "omarchyWrapper": wrapper,
                       "knownMetadataWarnings": [line for line in warnings if line not in unexpected],
-                      "unexpected": unexpected}, indent=2))
-    return 0 if passed else 1
+                      "unexpected": unexpected, "diagnostics": output if not passed else ""}, indent=2))
+    return (2 if missing_wrapper else 0) if passed else 1
 
 
 if __name__ == "__main__":

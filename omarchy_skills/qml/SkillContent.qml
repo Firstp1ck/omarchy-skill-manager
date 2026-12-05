@@ -1,0 +1,432 @@
+pragma ComponentBehavior: Bound
+import QtQuick
+import QtQuick.Controls as Controls
+import QtQuick.Layouts
+
+Item {
+    id: root
+    required property var theme
+    required property var backend
+    signal closeRequested()
+    property string hostLabel: "SKILLS"
+    property bool opened: false
+    property bool demo: false
+    property bool closing: false
+    property int tab: 0
+    property string dialog: ""
+    property string project: ""
+    property string sourceRoot: ""
+    property string requestedSource: ""
+    property bool preserveNotice: false
+    property string query: ""
+    property string importPath: ""
+    property var inventoryData: ({ skills: [], library: [], policy_operations: [], warnings: [] })
+    property var selected: ({})
+    property var targetTools: ["pi", "opencode", "claude", "cursor", "codex"]
+    property var preview: null
+    property var detailRow: null
+    property var validationResult: null
+    property string token: ""
+    property string message: "Scans do not write files. Review and approve changes before applying them."
+    property bool messageError: false
+    readonly property bool busy: backend.busy
+    readonly property color secondaryText: Qt.rgba(root.theme.foreground.r, root.theme.foreground.g, root.theme.foreground.b, 0.75)
+    readonly property var rows: tab === 1 ? (inventoryData.library || []) : (inventoryData.skills || [])
+    readonly property var filtered: rows.filter(function(row) {
+        let labels = (row.tools || row.owned_targets || []).join(" ")
+        let origins = (row.locations || []).map(function(location) { return location.source }).join(" ")
+        return [row.name, row.description || "", labels, origins, row.path || row.source || ""].join(" ").toLowerCase().indexOf(query.toLowerCase()) >= 0
+    })
+    readonly property var selectedRows: rows.filter(function(row) { return root.selected[root.key(row)] === true })
+    readonly property bool hasLegacySelection: selectedRows.some(function(row) { return row.mode === "copy" })
+    readonly property string scopeLabel: project ? "Project: " + displayPath(project) : "User-wide · all projects"
+
+    function key(row) { return row.id || row.name }
+    function displayPath(value) {
+        let path = String(value || "")
+        let home = String(inventoryData.home || "")
+        return home && (path === home || path.indexOf(home + "/") === 0) ? "~" + path.slice(home.length) : path
+    }
+    function open(payloadJson) {
+        let payload = ({})
+        try { payload = JSON.parse(payloadJson || "{}") } catch (error) { payload = ({}) }
+        let nextDemo = payload.demo === true
+        if (nextDemo !== demo) {
+            if (!backend.reset()) return
+            demo = nextDemo
+            project = ""
+            sourceRoot = ""
+            inventoryData = ({ skills: [], library: [], policy_operations: [], warnings: [] })
+        }
+        opened = true
+        closing = false
+        refresh()
+        Qt.callLater(function() { searchField.forceActiveFocus() })
+    }
+    function close() {
+        preview = null
+        token = ""
+        dialog = ""
+        if (busy) {
+            closing = true
+            message = "Finishing the current operation before closing."
+            return
+        }
+        backend.send({ action: "cancel" })
+        opened = false
+        closeRequested()
+    }
+    function dismiss() {
+        if (busy) { close(); return }
+        if (preview || dialog) cancelDialog()
+        else close()
+    }
+    function toggle(payloadJson) { opened ? close() : open(payloadJson) }
+    function captureGeometry(_arg) {
+        return JSON.stringify({ x: card.x, y: card.y, width: card.width, height: card.height,
+            screen: "", windowWidth: root.width, windowHeight: root.height })
+    }
+    function captureState(_arg) {
+        return JSON.stringify({ opened: opened, busy: busy, demo: demo, tab: tab, dialog: dialog,
+            skills: (inventoryData.skills || []).length, library: (inventoryData.library || []).length,
+            selected: selectedRows.length, previewChanges: preview ? preview.changes.length : 0,
+            error: messageError, message: message, browserWidth: browser.width, browserHeight: browser.height })
+    }
+    function request(value) {
+        if (busy) return
+        messageError = false
+        if (value.project === undefined) value.project = project
+        backend.send(value)
+    }
+    function requestPreview(value) {
+        preview = null
+        token = ""
+        value.action = "preview"
+        request(value)
+    }
+    function loadWorkspace(nextProject, nextSource, keepMessage) {
+        if (busy) return
+        preview = null
+        token = ""
+        dialog = ""
+        selected = ({})
+        requestedSource = nextSource
+        preserveNotice = keepMessage === true
+        request({ action: "list", project: nextProject, sources: nextSource ? [nextSource] : [] })
+    }
+    function refresh(keepMessage) { loadWorkspace(project, sourceRoot, keepMessage) }
+    function navigate(index) {
+        if (busy || preview) return
+        tab = index
+        query = ""
+        searchField.text = ""
+        selected = ({})
+        dialog = ""
+        if (token) backend.send({ action: "cancel" })
+        token = ""
+    }
+    function pick(row, checked) {
+        if (busy) return
+        if (row.errors && row.errors.length) { showDetails(row); return }
+        let next = Object.assign({}, selected)
+        if (checked) next[key(row)] = true
+        else delete next[key(row)]
+        selected = next
+    }
+    function selectAll() {
+        let next = ({})
+        for (let i = 0; i < filtered.length; i++) {
+            let row = filtered[i]
+            if (!row.errors || row.errors.length === 0) next[key(row)] = true
+        }
+        selected = next
+    }
+    function showDetails(row) {
+        if (busy || preview) return
+        detailRow = row
+        dialog = "details"
+    }
+    function beginShare(importing) {
+        if (busy || (!importing && selectedRows.length === 0)) return
+        dialog = importing ? "import" : "share"
+    }
+    function toggleTool(tool) {
+        let next = targetTools.slice()
+        let index = next.indexOf(tool)
+        if (index >= 0) next.splice(index, 1)
+        else next.push(tool)
+        targetTools = next
+    }
+    function submitShare() {
+        if (dialog === "import") {
+            requestPreview({ operation: "share", paths: [importPath.trim()], tools: targetTools })
+        } else if (tab === 1) {
+            libraryAction("sync")
+        } else {
+            requestPreview({ operation: "share", paths: selectedRows.map(function(row) { return row.path }), tools: targetTools })
+        }
+    }
+    function libraryAction(operation) {
+        requestPreview({ operation: operation, names: selectedRows.map(function(row) { return row.name }), tools: targetTools })
+    }
+    function approve() {
+        if (busy || token === "") return
+        let approval = token
+        token = ""
+        request({ action: "apply", token: approval })
+    }
+    function cancelDialog() {
+        if (busy) return
+        let hadPreview = !!preview || token !== ""
+        preview = null
+        token = ""
+        dialog = ""
+        if (hadPreview) {
+            backend.send({ action: "cancel" })
+            messageError = false
+            message = "Preview cancelled. No changes from this preview were applied."
+        }
+        Qt.callLater(function() { if (root.tab < 2) searchField.forceActiveFocus() })
+    }
+    function sampleView(view) {
+        if (!demo || busy) return "refused"
+        if (view === "apply") {
+            if (!preview || !token) return "refused"
+            approve()
+        } else if (view === "preview" || view === "targets") {
+            cancelDialog()
+            tab = 0
+            selectAll()
+            beginShare(false)
+            if (view === "preview") submitShare()
+        } else if (view === "cancel") cancelDialog()
+        else if (view === "library") navigate(1)
+        else if (view === "create") navigate(2)
+        else if (view === "validate") navigate(3)
+        else if (view === "controls") navigate(4)
+        else if (view === "workspace") navigate(5)
+        else if (view === "import") beginShare(true)
+        else if (view === "details" && rows.length) showDetails(rows[0])
+        else navigate(0)
+        return "ok"
+    }
+
+
+    Connections {
+        target: root.backend
+        function onCompleted(result) {
+            if (root.closing) {
+                root.closing = false
+                root.preview = null
+                root.token = ""
+                root.dialog = ""
+                root.opened = false
+                root.closeRequested()
+                if (!result.cancelled) root.backend.send({ action: "cancel" })
+                return
+            }
+            if (result.skills) {
+                root.inventoryData = result
+                root.project = result.project || ""
+                root.sourceRoot = root.requestedSource
+                if (!root.preserveNotice) root.message = "Scan complete. This scan did not change any files."
+                root.preserveNotice = false
+            } else if (result.preview) {
+                root.preview = result.preview
+                root.token = result.token
+                root.message = "Review the exact paths and warnings before applying."
+            } else if (result.applied) {
+                root.preview = null
+                root.token = ""
+                root.dialog = ""
+                root.message = result.applied.status === "committed" ? "Changes applied. Start fresh client sessions to verify discovery." : "No changes were needed."
+                root.refresh(true)
+            } else if (result.validation) {
+                root.validationResult = result.validation
+                root.messageError = result.validation.errors.length > 0
+                root.message = root.messageError ? "Local checks found problems; see the details above." : "Local checks passed. Runtime compatibility has not been tested."
+            }
+        }
+        function onFailed(error) {
+            root.messageError = true
+            root.message = error
+            root.preview = null
+            root.token = ""
+            if (root.closing && !root.busy) { root.closing = false; root.opened = false; root.closeRequested() }
+        }
+        function onBusyChanged() {
+            if (root.closing && !root.busy) Qt.callLater(function() { if (root.closing && !root.busy) root.close() })
+        }
+    }
+
+    Item {
+        id: card
+        anchors.fill: parent
+        Keys.onEscapePressed: root.dismiss()
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: root.theme.space(22)
+                spacing: root.theme.space(14)
+                visible: root.dialog === "" && !root.preview
+                RowLayout {
+                    Layout.fillWidth: true
+                    ColumnLayout {
+                        Label { theme: root.theme; text: "Skill Manager"; font.pixelSize: root.theme.space(25); font.bold: true }
+                        Label { theme: root.theme; text: root.hostLabel + (root.demo ? "  /  SAMPLE DATA" : ""); color: root.theme.accent; font.pixelSize: root.theme.font.caption }
+                    }
+                    Item { Layout.fillWidth: true }
+                    ActionButton { theme: root.theme; text: "Link from path…"; enabled: !root.busy; onClicked: root.beginShare(true) }
+                    ActionButton { theme: root.theme; text: "+ New skill"; enabled: !root.busy; primary: root.tab === 2; onClicked: root.navigate(2) }
+                    ActionButton { theme: root.theme; text: "Close"; onClicked: root.close() }
+                }
+                Field { theme: root.theme;
+                    id: searchField
+                    objectName: "skillSearch"
+                    Accessible.name: "Search skills"
+                    Layout.fillWidth: true
+                    visible: root.tab < 2
+                    enabled: !root.busy
+                    placeholderText: "Search by name, description, tool or path…"
+                    onTextEdited: { root.query = text; root.selected = ({}) }
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    spacing: root.theme.space(16)
+                    ColumnLayout {
+                        Layout.preferredWidth: Math.min(root.theme.space(205), root.width * 0.26)
+                        Layout.maximumWidth: Math.min(root.theme.space(205), root.width * 0.26)
+                        Layout.fillHeight: true
+                        spacing: root.theme.space(6)
+                        ActionButton { theme: root.theme; Layout.fillWidth: true; text: "All skills  ·  " + (root.inventoryData.skills || []).length; primary: root.tab === 0; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(0) }
+                        ActionButton { theme: root.theme; Layout.fillWidth: true; text: "Library  ·  " + (root.inventoryData.library || []).length; primary: root.tab === 1; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(1) }
+                        Item { Layout.preferredHeight: root.theme.space(14) }
+                        ActionButton { theme: root.theme; Layout.fillWidth: true; text: "Scope & sources"; primary: root.tab === 5; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(5) }
+                        ActionButton { theme: root.theme; Layout.fillWidth: true; text: "Validate"; primary: root.tab === 3; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(3) }
+                        ActionButton { theme: root.theme; Layout.fillWidth: true; text: "Restrictions"; primary: root.tab === 4; leftAlign: true; enabled: !root.busy; onClicked: root.navigate(4) }
+                        Item { Layout.fillHeight: true }
+                        Label { theme: root.theme; Layout.fillWidth: true; text: root.project ? "PROJECT SCOPE" : "USER-WIDE"; color: root.theme.accent; font.pixelSize: root.theme.font.caption; font.bold: true }
+                        Label { theme: root.theme; Layout.fillWidth: true; text: root.project ? root.displayPath(root.project) : "Applies across projects"; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall; maximumLineCount: 3; elide: Text.ElideMiddle }
+                    }
+                    Item {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Browser { id: browser; anchors.fill: parent; host: root; visible: root.tab < 2 }
+                        Workspace { anchors.fill: parent; host: root; visible: root.tab === 5 }
+                        Tools { anchors.fill: parent; host: root; visible: root.tab === 4 }
+                        Controls.ScrollView {
+                            anchors.fill: parent
+                            visible: root.tab === 2
+                            contentWidth: availableWidth
+                            clip: true
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: root.theme.space(14)
+                                Label { theme: root.theme; text: "New skill"; color: root.theme.accent; font.bold: true }
+                                Label { theme: root.theme; Layout.fillWidth: true; text: "Create a new original template at the path below. This does not link it to any tools. Edit its instructions before linking."; color: root.secondaryText }
+                                Label { theme: root.theme; text: "Skill name" }
+                                Field { theme: root.theme; id: createName; Accessible.name: "Skill name"; Layout.fillWidth: true; placeholderText: "release-review"; enabled: !root.busy }
+                                Label { theme: root.theme; Layout.fillWidth: true; text: "Use lowercase letters, numbers and single hyphens, up to 64 characters. Start and end with a letter or number."; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall }
+                                Label { theme: root.theme; text: "New directory path" }
+                                Field { theme: root.theme; id: createPath; Accessible.name: "New directory path"; Layout.fillWidth: true; placeholderText: "~/skills/release-review"; enabled: !root.busy }
+                                Label { theme: root.theme; Layout.fillWidth: true; text: "Use an absolute path or ~/path. The final folder name must match the skill name, and the folder must not already exist."; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall }
+                                Label { theme: root.theme; text: "Description" }
+                                Field { theme: root.theme; id: createDescription; Accessible.name: "Description"; Layout.fillWidth: true; placeholderText: "What does it do, and when should it be used?"; maximumLength: 1024; enabled: !root.busy }
+                                ActionButton { theme: root.theme;
+                                    text: "Preview creation"
+                                    primary: true
+                                    enabled: !root.busy && createName.text.trim() !== "" && createPath.text.trim() !== "" && createDescription.text.trim() !== ""
+                                    onClicked: root.requestPreview({ operation: "create", name: createName.text.trim(), path: createPath.text.trim(), description: createDescription.text })
+                                }
+                            }
+                        }
+                        Controls.ScrollView {
+                            anchors.fill: parent
+                            visible: root.tab === 3
+                            contentWidth: availableWidth
+                            clip: true
+                            ColumnLayout {
+                                width: parent.width
+                                spacing: root.theme.space(14)
+                                Label { theme: root.theme; text: "Validate a skill"; color: root.theme.accent; font.bold: true }
+                                Label { theme: root.theme; Layout.fillWidth: true; text: "Check local metadata and source files without executing the skill. Passing these checks does not prove that it works in a coding tool."; color: root.secondaryText }
+                                Label { theme: root.theme; text: "Skill folder or Markdown file path" }
+                                Field { theme: root.theme; id: validatePath; Accessible.name: "Skill folder or Markdown file path"; Layout.fillWidth: true; placeholderText: "Local skill folder or SKILL.md path"; enabled: !root.busy; onTextEdited: root.validationResult = null }
+                                ActionButton { theme: root.theme; text: "Validate"; primary: true; enabled: !root.busy && validatePath.text.trim() !== ""; onClicked: root.request({ action: "validate", path: validatePath.text.trim() }) }
+                                Label { theme: root.theme; Layout.fillWidth: true; visible: !!root.validationResult; text: root.validationResult ? root.validationResult.name : ""; font.bold: true }
+                                Label { theme: root.theme; Layout.fillWidth: true; visible: !!root.validationResult; text: root.validationResult ? (root.validationResult.errors.length ? root.validationResult.errors.join("\n\n") : "Local checks passed. Runtime compatibility has not been tested.") : ""; color: root.validationResult && root.validationResult.errors.length ? root.theme.urgent : root.theme.accent }
+                                Label { theme: root.theme; Layout.fillWidth: true; visible: !!root.validationResult; text: root.validationResult ? root.validationResult.warnings.join("\n\n") : ""; color: root.secondaryText }
+                            }
+                        }
+                    }
+                }
+                Label { theme: root.theme;
+                    Layout.fillWidth: true
+                    visible: root.tab === 1 && root.selectedRows.length > 0
+                    text: root.hasLegacySelection
+                        ? "Selection includes legacy copies. Recheck and linking are unavailable. Review removal deletes unchanged managed copies and any selected managed links, not originals."
+                        : "Recheck links reviews source checks and repairs before writing. Source edits are already live. Unlink removes all managed links for these entries in this scope and their catalog records, not originals."
+                    color: root.hasLegacySelection ? root.theme.urgent : root.secondaryText
+                    font.pixelSize: root.theme.font.bodySmall
+                }
+                Label { theme: root.theme; Layout.fillWidth: true; visible: root.messageError; text: root.message; color: root.theme.urgent; font.pixelSize: root.theme.font.bodySmall; maximumLineCount: 4; elide: Text.ElideRight }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Label { theme: root.theme;
+                        Layout.fillWidth: true
+                        text: root.busy ? "Working…" : root.selectedRows.length && root.tab < 2 ? root.selectedRows.length + " selected · selection alone changes nothing" : root.messageError ? "Resolve the error before continuing." : root.message
+                        color: root.selectedRows.length && root.tab < 2 ? root.theme.accent : root.secondaryText
+                        font.pixelSize: root.theme.font.bodySmall
+                        maximumLineCount: 2
+                        elide: Text.ElideRight
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: root.theme.space(6)
+                    ActionButton { theme: root.theme; text: "Details…"; visible: root.tab < 2 && root.selectedRows.length === 1; enabled: !root.busy; onClicked: root.showDetails(root.selectedRows[0]) }
+                    ActionButton { theme: root.theme; text: "Recheck links…"; visible: root.tab === 1 && root.selectedRows.length > 0; enabled: !root.busy && !root.hasLegacySelection; onClicked: root.libraryAction("update") }
+                    ActionButton { theme: root.theme; text: root.hasLegacySelection ? "Review removal…" : "Unlink…"; danger: true; visible: root.tab === 1 && root.selectedRows.length > 0; enabled: !root.busy; onClicked: root.libraryAction("remove") }
+                    ActionButton { theme: root.theme; text: "Rescan"; enabled: !root.busy; onClicked: root.refresh() }
+                    ActionButton { theme: root.theme; text: root.tab === 1 ? "Link to tools…" : "Link selected…"; visible: root.tab < 2; primary: true; enabled: !root.busy && root.selectedRows.length > 0 && !root.hasLegacySelection; onClicked: root.beginShare(false) }
+                    }
+                }
+            }
+
+            ColumnLayout {
+                anchors.fill: parent
+                anchors.margins: root.theme.space(24)
+                spacing: root.theme.space(12)
+                visible: !!root.preview || root.dialog !== ""
+                Preview { Layout.fillWidth: true; Layout.fillHeight: true; host: root; visible: !!root.preview }
+                ShareDialog { Layout.fillWidth: true; Layout.fillHeight: true; host: root; visible: !root.preview && (root.dialog === "share" || root.dialog === "import") }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: !root.preview && root.dialog === "details"
+                    spacing: root.theme.space(14)
+                    RowLayout {
+                        Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? root.detailRow.name : "Skill details"; font.pixelSize: root.theme.space(24); font.bold: true }
+                        ActionButton { theme: root.theme; text: "Back"; onClicked: root.cancelDialog() }
+                    }
+                    Controls.ScrollView {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: availableWidth
+                        clip: true
+                        ColumnLayout {
+                            width: parent.width
+                            spacing: root.theme.space(14)
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? (root.detailRow.description || root.detailRow.integrity || "") : "" }
+                            Label { theme: root.theme; text: "Source"; font.bold: true }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? root.displayPath(root.detailRow.path || root.detailRow.source) : ""; color: root.theme.accent }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? (root.detailRow.tools ? "Found for: " + (root.detailRow.tools.join(", ") || "no tool locations") : (root.detailRow.mode === "copy" ? "Legacy copies for: " : "Managed links for: ") + ((root.detailRow.owned_targets || []).join(", ") || "none")) : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow && root.detailRow.errors ? root.detailRow.errors.join("\n\n") : ""; color: root.theme.urgent }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow && root.detailRow.warnings ? root.detailRow.warnings.join("\n\n") : ""; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: "Discovery is not proof of runtime enablement. Review tool-specific instructions before reuse."; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall }
+                        }
+                    }
+                }
+                Label { theme: root.theme; Layout.fillWidth: true; visible: root.messageError; text: root.message; color: root.theme.urgent; font.pixelSize: root.theme.font.bodySmall; maximumLineCount: 5; elide: Text.ElideRight }
+            }
+    }
+}

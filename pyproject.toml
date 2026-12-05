@@ -13,9 +13,22 @@ license-files = ["LICENSE"]
 readme = "README.md"
 authors = [{name = "Firstpick"}]
 
+[project.optional-dependencies]
+gui = ["PySide6>=6.8,<7"]
+
+[project.gui-scripts]
+skill-manager = "omarchy_skills.desktop:main"
+
 [project.urls]
 Repository = "https://github.com/Firstp1ck/omarchy-skill-manager"
 Issues = "https://github.com/Firstp1ck/omarchy-skill-manager/issues"
 
 [tool.setuptools.packages.find]
 include = ["omarchy_skills*"]
+
+[tool.setuptools.package-data]
+omarchy_skills = ["qml/*.qml", "qml/*.svg"]
+
+[tool.setuptools.data-files]
+"share/applications" = ["packaging/skill-manager.desktop"]
+"share/icons/hicolor/scalable/apps" = ["omarchy_skills/qml/skill-manager.svg"]

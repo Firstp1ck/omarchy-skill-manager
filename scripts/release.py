@@ -18,11 +18,13 @@ from urllib.parse import unquote, urlsplit
 ROOT_FILES = ("manifest.json", "SkillManager.qml", "LICENSE", "README.md", "TECHNICAL.md",
               "DEVELOPMENT.md", "SECURITY.md", "CHANGELOG.md", "RELEASE.md", "pyproject.toml",
               "preview.png", ".gitignore")
-PUBLIC_DIRS = ("omarchy_skills", "ui", "bin", "tests", "scripts", ".github", "images", "marketplace")
+PUBLIC_DIRS = ("omarchy_skills", "ui", "bin", "tests", "scripts", ".github", "images", "marketplace", "packaging")
 SKIP_NAMES = {"__pycache__", ".git", ".venv", "node_modules", ".pytest_cache"}
 FORBIDDEN_CLI = ("bin/omarchy-skill-manager", "omarchy_skills/cli.py", "omarchy_skills/__main__.py", "tests/test_cli.py")
 REQUIRED = (*ROOT_FILES, "bin/skill-manager-backend", "ui/Backend.qml", "marketplace/submission.md",
-            ".github/workflows/check.yml")
+            ".github/workflows/check.yml", "bin/skill-manager", "omarchy_skills/qml/Desktop.qml",
+            "omarchy_skills/qml/SkillContent.qml", "omarchy_skills/qml/skill-manager.svg",
+            "packaging/skill-manager.desktop", "packaging/arch/PKGBUILD")
 
 
 def public_files(root: Path) -> list[Path]:
@@ -66,8 +68,10 @@ def check(root: Path) -> dict:
             errors.append("MIT license metadata is inconsistent")
         if not manifest["version"] == package["project"]["version"] == version:
             errors.append("Manifest, package and backend versions differ")
-        if package["project"].get("scripts") or package["project"].get("gui-scripts"):
-            errors.append("GUI-only Omarchy plugin must not publish Python console entrypoints")
+        if package["project"].get("scripts"):
+            errors.append("GUI-only distribution must not publish Python console entrypoints")
+        if package["project"].get("gui-scripts") != {"skill-manager": "omarchy_skills.desktop:main"}:
+            errors.append("Only the skill-manager desktop GUI entrypoint is allowed")
         if manifest.get("kinds") != ["panel"] or manifest.get("entryPoints") != {"panel": "SkillManager.qml"}:
             errors.append("The manifest must declare the tested native panel")
         if "MIT License" not in (root / "LICENSE").read_text():

@@ -26,13 +26,13 @@ python3 -m unittest discover -s tests -v
 python3 -m compileall -q omarchy_skills tests
 python3 scripts/release.py
 omarchy plugin validate .
-python3 scripts/lint_qml.py
+python3 scripts/lint_qml.py --require-omarchy
 python3 scripts/release.py --build
 ```
 
 The source builder writes a clean `dist/firstpick.skill-manager-0.5.3/` folder, a deterministic `.tar.gz`, a SHA-256 file, and per-file hashes. It excludes machine-local reports/plans, state, caches, Git metadata, and virtual environments. Use a fresh `--output` directory for a second build; it will not overwrite an existing release.
 
-This is a GUI-only Omarchy Git-source distribution, not a Python wheel or command-line application. The terminal menu and public CLI have been removed; release checks reject their reintroduction. No build or install hook is required. The panel resolves its helper relative to its installed plugin directory and uses `/usr/bin/python3` with the documented `python-yaml` dependency.
+The GUI-only distribution supports an Omarchy source bundle and an optional standalone Python wheel. The `skill-manager` GUI entrypoint is explicitly allowed; release checks still reject public management commands and other entrypoints. The panel resolves its helper relative to the installed plugin directory. The desktop host loads packaged QML and starts the same private bridge with its own Python interpreter. See the [Arch recipe](packaging/arch/README.md) for package dependencies and local build instructions.
 
 The GitHub workflow runs the Python suite and release-layout checks on Python 3.11 and 3.14. Omarchy-specific validation and GUI behavior must be checked on Omarchy rather than claimed from Ubuntu CI.
 
@@ -87,7 +87,7 @@ The marketplace requires a public root manifest, README, license, external-depen
 
 This plugin's filesystem operations, private Python child, and dependency instructions must be visible to reviewers. Do not hide installer/package-manager capabilities or claim a security-baseline result that has not run.
 
-Independent worker/reviewer runs were waived by the owner during development. Native client skill execution across all five tools remains unverified. Filesystem distribution tests do not certify proprietary APIs, native policy precedence, or security.
+Independent worker/reviewer runs were waived during the original release development. The current staged Arch work uses Sol workers and Sol reviews. Native client skill execution across all five tools remains unverified. Filesystem distribution tests do not certify proprietary APIs, native policy precedence, or security.
 
 References:
 
@@ -95,3 +95,11 @@ References:
 - https://plugins.omarchy.org/develop.html
 - https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SUBMISSION.md
 - https://github.com/omacom/omarchy-plugin-marketplace/blob/main/SECURITY.md
+
+## Standalone desktop delivery gates
+
+Build and inspect a wheel with `python3 -m build --wheel --no-isolation`. The wheel must contain `omarchy_skills/qml/*.qml`, the icon, desktop entry and only the approved GUI entrypoint. Install it into an isolated environment and launch from outside the checkout. Validate the desktop entry with `desktop-file-validate packaging/skill-manager.desktop`. Build the Arch package without installing it globally.
+
+The shared presentation has no Quickshell imports. The Omarchy wrapper retains layer-shell and its host APIs. The desktop path uses a normal `ApplicationWindow`, portable controls and the private backend protocol. No source format, catalog schema, activation rule, application version or plugin identity changes in this wave.
+
+Offscreen evidence covers 1120 × 760 and 760 × 640, dark/light themes, keyboard input and selection, details, target selection, preview/cancel/apply/unlink, legacy and validation views, project scope and busy close. It does not replace the required isolated Arch X11 and Wayland checks, including Wayland without layer-shell, or Omarchy-host regression checks. Full screen-reader verification also remains pending. Do not mark the desktop release gate complete until those environments have been exercised.

@@ -1,6 +1,6 @@
-# Skill Manager for Omarchy
+# Skill Manager
 
-Link your unchanged local skills across Pi, OpenCode, Claude Code, Cursor, and Codex CLI from one native Omarchy GUI.
+Link your unchanged local skills across Pi, OpenCode, Claude Code, Cursor, and Codex CLI from a desktop window on Arch Linux or an Omarchy panel.
 
 ## Main Window
 
@@ -28,6 +28,10 @@ The plugin runs unsandboxed with your user permissions. It does not execute skil
 
 ## Requirements
 
+The ordinary desktop window uses Python 3.11+, PyYAML 6, PySide6 6.8+ and Qt Quick Controls. On Arch, the desktop package declares `python`, `python-yaml`, `pyside6`, `qt6-declarative`, `qt6-svg` and `qt6-wayland`. Omarchy and layer-shell are not required for this window. Real X11 and Wayland desktop acceptance checks are still pending; offscreen rendering and sample workflows have been verified.
+
+The Omarchy panel requires:
+
 - Omarchy Quattro with its Quickshell plugin host.
 - Python 3.11+ at `/usr/bin/python3`.
 - PyYAML 6, provided by Arch's `python-yaml` package.
@@ -42,7 +46,11 @@ The plugin never runs this setup automatically.
 
 ## Install and open
 
-Install from the public source repository. Marketplace listing approval is pending:
+For the ordinary Arch desktop app, build the local [Arch package](packaging/arch/README.md) and open **Skill Manager** from the application menu or run `skill-manager`. The launcher opens the GUI and accepts `--demo` for temporary sample skills. It provides no skill-management commands.
+
+From a checkout with the dependencies available, `python3 bin/skill-manager` opens the same window. A Python environment can install the optional GUI extra with `python3 -m pip install '.[gui]'`; use a virtual environment, not the system Python environment.
+
+For the Omarchy panel, install from the public source repository. Marketplace listing approval is pending:
 
 ```bash
 omarchy plugin add https://github.com/Firstp1ck/omarchy-skill-manager.git --enable

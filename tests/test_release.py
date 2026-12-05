@@ -69,7 +69,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertFalse((ROOT / name).exists(), name)
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())["project"]
         self.assertFalse(project.get("scripts"))
-        self.assertFalse(project.get("gui-scripts"))
+        self.assertEqual(project.get("gui-scripts"), {"skill-manager": "omarchy_skills.desktop:main"})
         self.assertTrue((ROOT / "bin/skill-manager-backend").is_file())
 
     def test_reintroduced_cli_is_rejected(self):
@@ -82,6 +82,20 @@ class ReleaseTests(unittest.TestCase):
             forbidden = root / "omarchy_skills/cli.py"
             forbidden.write_text("# Removed entrypoint must not ship.\n")
             self.assertIn("GUI-only release contains a removed CLI file: omarchy_skills/cli.py", release.check(root)["errors"])
+
+    def test_unapproved_entrypoints_are_rejected(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            for path in release.public_files(ROOT):
+                destination = root / path.relative_to(ROOT)
+                destination.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(path, destination)
+            project = root / "pyproject.toml"
+            project.write_text(project.read_text() + '\n[project.scripts]\nmanage-skills = "omarchy_skills.gui:main"\n')
+            self.assertIn("GUI-only distribution must not publish Python console entrypoints", release.check(root)["errors"])
+            project.write_text(project.read_text().replace('skill-manager = "omarchy_skills.desktop:main"',
+                                                          'skill-manager = "omarchy_skills.gui:main"'))
+            self.assertIn("Only the skill-manager desktop GUI entrypoint is allowed", release.check(root)["errors"])
 
     def test_submission_is_unapproved_draft(self):
         text = (ROOT / "marketplace/submission.md").read_text()

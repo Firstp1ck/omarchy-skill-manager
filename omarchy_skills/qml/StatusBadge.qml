@@ -1,25 +1,25 @@
 import QtQuick
-import qs.Commons
 
 Rectangle {
+    required property var theme
     id: badge
     required property string text
     property bool warning: false
-    readonly property color tone: warning ? Color.urgent : Color.accent
-    implicitWidth: caption.implicitWidth + Style.space(16)
-    implicitHeight: caption.implicitHeight + Style.space(8)
+    readonly property color tone: warning ? badge.theme.urgent : badge.theme.accent
+    implicitWidth: caption.implicitWidth + badge.theme.space(16)
+    implicitHeight: caption.implicitHeight + badge.theme.space(8)
     color: Qt.rgba(tone.r, tone.g, tone.b, 0.14)
     border.color: tone
     border.width: 1
-    radius: Style.cornerRadius
+    radius: badge.theme.cornerRadius
     Accessible.role: Accessible.StaticText
     Accessible.name: text
-    Label {
+    Label { theme: badge.theme;
         id: caption
         anchors.centerIn: parent
         text: badge.text
         color: badge.tone
         font.bold: true
-        font.pixelSize: Style.font.bodySmall
+        font.pixelSize: badge.theme.font.bodySmall
     }
 }

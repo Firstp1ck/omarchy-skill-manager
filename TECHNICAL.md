@@ -2,13 +2,17 @@
 
 [README](README.md) · [Development](DEVELOPMENT.md)
 
-Skill Manager is GUI-only. The panel uses a private Python stdio helper; there is no terminal menu, application CLI, or public console entrypoint.
+Skill Manager is GUI-only. The panel uses a private Python stdio helper; there is no terminal menu, management CLI, or public console entrypoint. `skill-manager` opens the ordinary desktop GUI.
 
 ## Requirements and opening
 
-Use Omarchy Quattro, system Python 3.11+, and PyYAML 6 from Arch's `python-yaml` package. Missing dependencies require a separate user-approved package installation. The plugin does not install them or make network requests.
+The ordinary desktop app requires Python 3.11+, PyYAML 6 and optional PySide6 6.8+. On Arch, use the [desktop package recipe](packaging/arch/README.md). It opens a normal Qt window without Omarchy or layer-shell. Real Arch X11 and Wayland acceptance remains pending.
 
-Open the enabled GUI through its host command:
+The Omarchy panel uses Omarchy Quattro, system Python 3.11+, and PyYAML 6 from Arch's `python-yaml` package. Missing dependencies require a separate user-approved package installation. The plugin does not install them or make network requests.
+
+Open the desktop window with `skill-manager`, or use `skill-manager --demo` for isolated temporary sample skills. The installed wheel includes its QML resources; it does not depend on the checkout directory.
+
+Open the enabled Omarchy panel through its host command:
 
 ```bash
 omarchy-shell shell summon firstpick.skill-manager '{}'

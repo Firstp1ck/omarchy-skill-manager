@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Skill Manager
+Comment=Review and share unchanged local Agent Skills
+Exec=skill-manager
+Icon=skill-manager
+Terminal=false
+Categories=Development;
+Keywords=AI;Agent;Skills;
+StartupNotify=true
