@@ -125,14 +125,15 @@ ColumnLayout {
             Label { theme: view.theme; Layout.fillWidth: true; visible: view.host.demo; text: "Runtime profile inspection, saves and recovery are unsupported in sample mode. No host helper fallback is used."; color: view.theme.urgent }
             Label { theme: view.theme; Layout.fillWidth: true; visible: !!view.host.project; text: "Project scope is unsupported. Switch to the user-wide workspace; this editor cannot change project, session or T3 private state."; color: view.theme.urgent }
             Dropdown {
-                theme: view.theme; objectName: "runtimeEnvironment"; Layout.fillWidth: true; label: "Installed context"; value: view.environmentId
-                options: (view.host.runtimeProfiles.candidates || []).map(function(item) { return {value: item.environmentId, label: item.label + " · " + item.environmentId + (item.candidate ? "" : " · blocked")} })
+                theme: view.theme; objectName: "runtimeEnvironment"; Layout.fillWidth: true; label: view.recovering ? "Recovery helper context" : "Installed context"; value: view.environmentId
+                options: view.recovering ? [{value: "pi", label: "Pi configured utility context"}, {value: "omp", label: "OMP configured utility context"}]
+                    : (view.host.runtimeProfiles.candidates || []).map(function(item) { return {value: item.environmentId, label: item.label + " · " + item.environmentId + (item.candidate ? "" : " · blocked")} })
                 enabled: !view.host.busy
                 onActiveFocusChanged: view.reveal(this)
                 onChanged: function(value) { view.environmentId = value; view.host.runtimeEnvironmentIds = [value]; view.host.runtimeDispositions = ({}); view.host.invalidateRuntimeRecovery() }
             }
             Repeater {
-                model: view.host.runtimeProfiles.candidates || []
+                model: view.recovering ? [] : (view.host.runtimeProfiles.candidates || [])
                 delegate: Label {
                     required property var modelData
                     theme: view.theme; Layout.fillWidth: true; visible: modelData.environmentId === view.environmentId || !modelData.candidate
@@ -140,7 +141,8 @@ ColumnLayout {
                     color: modelData.candidate ? view.host.secondaryText : view.theme.urgent
                 }
             }
-            Label { theme: view.theme; Layout.fillWidth: true; visible: (view.host.runtimeProfiles.candidates || []).length === 0; text: "No runtime profile context is available. Install and configure a supported client and setup-skills through their existing setup flow, then rescan."; color: view.host.secondaryText }
+            Label { theme: view.theme; Layout.fillWidth: true; visible: !view.recovering && (view.host.runtimeProfiles.candidates || []).length === 0; text: "No runtime profile context is available. Install and configure a supported client and setup-skills through their existing setup flow, then rescan."; color: view.host.secondaryText }
+            Label { theme: view.theme; Layout.fillWidth: true; visible: view.recovering; text: "Choose the configured Pi or OMP utility context explicitly, even if the original client or skills are unavailable. The backend independently qualifies this helper; this choice and normal inventory candidates do not authorize it. No helper is inferred from the journal."; color: view.host.secondaryText }
             Dropdown {
                 theme: view.theme; objectName: "runtimeScope"; Layout.fillWidth: true; label: "Whole profile"; value: view.scope; visible: !view.recovering
                 options: [{value: "global", label: "Global default"}, {value: "model", label: "Exact provider / model"}]

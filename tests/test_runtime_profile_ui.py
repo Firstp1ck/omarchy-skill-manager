@@ -273,6 +273,22 @@ class RuntimeProfileUITests(unittest.TestCase):
         self.assertEqual(self.requests()[-1]["fieldDisposition"], "preserve-external")
         self.assertEqual([r["action"] for r in self.requests()], ["list", "preview", "preview", "preview"])
 
+    def test_recovery_helper_choice_survives_unavailable_normal_inventory(self):
+        window, content, backend = self.window()
+        self.js("workspace.inventoryData=Object.assign({},workspace.inventoryData,{environments:null,runtimeProfiles:Object.assign({},workspace.runtimeProfiles,{candidates:[]})})")
+        self.click(window, "reviewRuntimeRecovery")
+        options = self.item(window, "runtimeEnvironment").property("options")
+        if hasattr(options, "toVariant"):
+            options = options.toVariant()
+        self.assertEqual([item["value"] for item in options], ["pi", "omp"])
+        self.assertEqual(self.js("editor.environmentId"), "")
+        self.assertFalse(self.item(window, "previewRuntimeProfile").property("enabled"))
+        self.choose_context(window)
+        self.js("workspace.changeRuntimeField('preserve-external')")
+        self.click(window, "previewRuntimeProfile")
+        self.wait(lambda: not backend.busy)
+        self.assertEqual(self.requests()[-1]["environmentIds"], ["pi"])
+
     def test_ordinary_no_change_and_incomplete_external_metadata_never_approve(self):
         window, content, backend = self.window()
         base = {"title": "fixture", "changes": [], "warnings": [], "ready": True, "externalChange": True,
@@ -288,7 +304,7 @@ class RuntimeProfileUITests(unittest.TestCase):
     def test_named_selection_statuses_keep_complete_values_without_field_internals(self):
         window, content, backend = self.window()
         self.begin(window, content); self.inspect(window, backend)
-        label = self.item(window, "runtimeCurrentValue").property("text")
+        label = next(item for item in window.findChildren(QObject, "runtimeCurrentValue") if item.isVisible()).property("text")
         self.assertIn("review\nmissing", label)
         for internal in ("fingerprint", "profile_present", '"present"'):
             self.assertNotIn(internal, label)
