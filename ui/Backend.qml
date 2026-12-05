@@ -10,13 +10,14 @@ Item {
     property int serial: 0
     property string queued: ""
     property string lastAction: ""
+    property bool protocolBroken: false
     property var _failureDetails: ({})
     readonly property var failureDetails: _failureDetails
     signal completed(var result)
     signal failed(string message)
 
     function send(request) {
-        if (busy) return false
+        if (busy || protocolBroken) return false
         _failureDetails = ({})
         busy = true
         serial += 1
@@ -24,7 +25,10 @@ Item {
         lastAction = request.action
         queued = JSON.stringify(request) + "\n"
         deadline.restart()
-        if (!worker.running) worker.running = true
+        if (!worker.running) {
+            worker.stdinEnabled = true
+            worker.running = true
+        }
         else flush()
         return true
     }
@@ -35,7 +39,7 @@ Item {
         }
     }
     function reset() {
-        if (busy) return false
+        if (busy || protocolBroken) return false
         _failureDetails = ({})
         worker.running = false
         return true
@@ -71,8 +75,10 @@ Item {
         onStarted: root.flush()
         stdout: SplitParser {
             onRead: function(line) {
+                if (root.protocolBroken) return
                 try {
                     var reply = JSON.parse(line)
+                    if (!reply || typeof reply !== "object" || Array.isArray(reply) || !Number.isInteger(reply.id)) throw new Error("Invalid reply")
                     if (reply.id !== root.serial || !root.busy) return
                     if (typeof reply.error !== "string" && (reply.result === null || typeof reply.result !== "object" || Array.isArray(reply.result))) throw new Error("Invalid reply")
                     if ((reply.error !== undefined) === (reply.result !== undefined)) throw new Error("Invalid reply")
@@ -88,8 +94,12 @@ Item {
                     else root.completed(reply.result)
                 } catch (error) {
                     deadline.stop()
-                    root.busy = false
-                    root.failed("Invalid response from the local backend.")
+                    root.protocolBroken = true
+                    root._failureDetails = ({})
+                    root.queued = ""
+                    // EOF drains the helper without interrupting an active apply.
+                    worker.stdinEnabled = false
+                    root.failed("Invalid response from the local backend. Waiting for it to stop; review recovery before making changes.")
                 }
             }
         }
@@ -97,10 +107,12 @@ Item {
             onRead: function(line) { root.failed(String(line).slice(0, 600)) }
         }
         onExited: function(code) {
+            let interrupted = root.busy
             deadline.stop()
             root.queued = ""
             root.busy = false
-            if (code !== 0) root.failed("Backend stopped. Check Python 3.11+ and python-yaml. If an apply was interrupted, use Recover before making more changes.")
+            root.protocolBroken = false
+            if (interrupted || code !== 0) root.failed("Backend stopped before a confirmed response. Check Python 3.11+ and python-yaml. If an apply was interrupted, review recovery before making changes.")
         }
     }
 }
