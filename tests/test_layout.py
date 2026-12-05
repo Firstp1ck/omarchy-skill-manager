@@ -44,7 +44,10 @@ class LayoutContractTests(unittest.TestCase):
         self.assertIn("host.submitShare()", share)
         self.assertNotIn("host.approve()", share)
         self.assertIn("host.approve()", preview)
-        self.assertIn('view.host.token !== ""', preview)
+        self.assertIn("enabled: view.host.canApprovePreview", preview)
+        main = (QML / "SkillContent.qml").read_text()
+        self.assertIn('!!preview && !busy && token !== "" && preview.ready !== false', main)
+        self.assertIn("if (!canApprovePreview) return", main)
         self.assertIn("host.cancelDialog()", preview)
 
     def test_original_name_linking_has_no_alias_form(self):
@@ -139,14 +142,19 @@ class LayoutContractTests(unittest.TestCase):
         self.assertIn("Source edits are already live", main)
         self.assertIn('root.detailRow.mode === "copy" ? "Legacy copies for: "', main)
 
-    def test_preview_names_project_and_blocks_empty_apply(self):
+    def test_preview_names_project_and_gates_empty_apply_or_evidence_finalization(self):
         preview = (QML / "Preview.qml").read_text()
         self.assertIn("view.host.displayPath(view.host.preview.project)", preview)
         self.assertIn("planned path changes", preview)
         self.assertIn('"Links to: "', preview)
         self.assertIn("No changes are needed", preview)
-        self.assertIn('enabled: !view.host.busy && view.host.token !== "" && view.changeCount > 0', preview)
-        self.assertIn('readonly property int changeCount: host.preview ? host.preview.changes.length : 0', preview)
+        self.assertIn("enabled: view.host.canApprovePreview", preview)
+        main = (QML / "SkillContent.qml").read_text()
+        self.assertIn('!!preview && !busy && token !== "" && preview.ready !== false', main)
+        self.assertIn('(!maintenancePreview || preview.ready === true)', main)
+        self.assertIn('((preview.changes || []).length > 0 || (maintenancePreview && preview.ready === true && !!preview.evidencePath))', main)
+        self.assertIn('&& !maintenanceChoicesChanged', main)
+        self.assertIn('readonly property int changeCount: host.preview ? (host.preview.changes || []).length : 0', preview)
         self.assertIn("view.host.approve()", preview)
 
     def test_restriction_and_recovery_text_preserves_limits(self):

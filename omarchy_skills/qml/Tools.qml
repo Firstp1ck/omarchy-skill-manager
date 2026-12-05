@@ -12,14 +12,32 @@ Controls.ScrollView {
     contentWidth: availableWidth
     clip: true
     onVisibleChanged: if (!visible) restoreOperation.close()
+    function reveal(item) {
+        if (!visible || !item.activeFocus) return
+        let flick = view.contentItem as Flickable
+        if (!flick) return
+        let y = item.mapToItem(flick.contentItem, 0, 0).y
+        if (y < flick.contentY) flick.contentY = y
+        else if (y + item.height > flick.contentY + flick.height) flick.contentY = Math.min(flick.contentHeight - flick.height, y + item.height - flick.height)
+    }
     ColumnLayout {
         width: parent.width
         spacing: view.theme.space(14)
-        Label { theme: view.theme; text: "Recovery & legacy operations"; color: view.theme.accent; font.bold: true }
-        Label { theme: view.theme; Layout.fillWidth: true; text: "Native activation and runtime-profile editing are not available in this version. Linking does not prove that a skill is enabled; removing a link does not prove that a skill is disabled. Existing restrictions are retained during migration."; color: view.host.secondaryText }
+        Label { theme: view.theme; text: "Recovery & maintenance"; color: view.theme.accent; font.bold: true }
         Label { theme: view.theme; text: "Interrupted operation"; font.bold: true }
         Label { theme: view.theme; Layout.fillWidth: true; text: "Status: " + view.recovery.status + " · " + (view.recovery.writes_blocked ? "writes blocked" : "no recovery write block") + (view.recovery.write_block_reason ? "\n" + view.recovery.write_block_reason : ""); color: view.recovery.writes_blocked ? view.theme.urgent : view.host.secondaryText }
-        Label { theme: view.theme; Layout.fillWidth: true; text: "Use recovery only after an interrupted write. It reviews restoration of the last transaction's recorded paths, not a general undo history. Recovery refuses intervening edits. There is no force-clear action."; color: view.host.secondaryText }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Use recovery only after an interrupted write. It reviews restoration of the last transaction's recorded paths, not a general undo history. Strict recovery refuses intervening edits. Review conflicts to explicitly preserve changed paths and release their manager ownership. There is no force-clear action."; color: view.host.secondaryText }
+        ActionButton { id: strictRecovery; theme: view.theme; objectName: "previewRecovery"; text: "Preview recovery"; enabled: !view.host.busy && view.recovery.pending === true && view.recovery.status === "recoverable"; onActiveFocusChanged: view.reveal(strictRecovery); onClicked: view.host.requestPreview({ operation: "recover" }, strictRecovery) }
+        ActionButton {
+            id: reconcileRecovery
+            theme: view.theme
+            objectName: "reviewRecoveryConflicts"
+            text: view.recovery.version === 2 ? "Resume reconciliation…" : "Review recovery conflicts…"
+            enabled: !view.host.busy && view.host.reconciliation.available === true
+            onActiveFocusChanged: view.reveal(reconcileRecovery)
+            onClicked: view.host.requestPreview({ operation: "reconcile" }, reconcileRecovery)
+        }
+        Label { theme: view.theme; Layout.fillWidth: true; text: view.host.reconciliation.reason || "No interrupted transaction needs reconciliation."; color: view.host.secondaryText }
         Repeater {
             model: view.recovery.conflicts || []
             delegate: Label { theme: view.theme; required property var modelData; Layout.fillWidth: true; text: (modelData.path || "Journal") + " · " + modelData.code + "\n" + modelData.message; color: view.theme.urgent }
@@ -30,14 +48,26 @@ Controls.ScrollView {
                 theme: view.theme
                 required property var modelData
                 Layout.fillWidth: true
-                text: modelData.path + "\nObserved: " + modelData.observed_state + " · " + (modelData.restore_eligible ? "eligible for strict restore review" : "restore blocked")
+                text: modelData.path + "\nObserved: " + modelData.observed_state + " · " + (view.recovery.status === "completed" ? "completed evidence; no restore pending" : modelData.restore_eligible ? "eligible for strict restore review" : "restore blocked")
                     + "\nBefore: " + (modelData.before_hash || "absent") + "\nAfter: " + (modelData.after_hash || "absent") + "\nObserved hash: " + (modelData.observed_hash || "unavailable")
                 color: view.host.secondaryText
                 font.pixelSize: view.theme.font.bodySmall
             }
         }
-        ActionButton { theme: view.theme; objectName: "previewRecovery"; text: "Preview recovery"; enabled: !view.host.busy && view.recovery.pending === true && view.recovery.status === "recoverable"; onClicked: view.host.requestPreview({ operation: "recover" }) }
-        Label { theme: view.theme; Layout.fillWidth: true; visible: view.recovery.writes_blocked && view.recovery.status !== "recoverable"; text: "Resolve the reported path or journal conflicts before strict recovery can proceed. Conflict reconciliation and downgrade are pending supported operations; this screen cannot clear evidence or overwrite drift."; color: view.host.secondaryText }
+        Label { theme: view.theme; Layout.fillWidth: true; visible: (view.host.inventoryData.warnings || []).length > 0; text: (view.host.inventoryData.warnings || []).join("\n\n"); color: view.host.inventoryData.readOnly ? view.theme.urgent : view.host.secondaryText; font.pixelSize: view.theme.font.bodySmall }
+        Label { theme: view.theme; text: "Prepare downgrade"; font.bold: true }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Review changes needed for version 0.5.3: remove eligible owned v2-only links and adapters, retire v2-only registrations, and restore the exact saved v1 catalog. Original skills stay in place. A preview may require cleanup first."; color: view.host.secondaryText }
+        ActionButton {
+            id: prepareDowngrade
+            theme: view.theme
+            objectName: "prepareDowngrade"
+            text: "Prepare downgrade to 0.5.3…"
+            enabled: !view.host.busy && view.host.downgrade.available === true
+            onActiveFocusChanged: view.reveal(prepareDowngrade)
+            onClicked: view.host.requestPreview({ operation: "prepare-downgrade" }, prepareDowngrade)
+        }
+        Label { theme: view.theme; Layout.fillWidth: true; text: view.host.downgrade.reason; color: view.host.secondaryText }
+        Label { theme: view.theme; Layout.fillWidth: true; text: "Native activation and runtime-profile editing are not available in this version. Linking does not prove that a skill is enabled; removing a link does not prove that a skill is disabled. Existing restrictions are retained during migration."; color: view.host.secondaryText }
         Label { theme: view.theme; text: "Restore a recorded legacy operation"; font.bold: true }
         Dropdown {
             theme: view.theme

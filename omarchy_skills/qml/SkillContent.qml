@@ -27,6 +27,11 @@ Item {
     property bool catalogOnly: false
     property string linkOperation: "attach"
     property var preview: null
+    property string previewOperation: ""
+    property var previewReturnFocus: null
+    property var recoveryDispositions: ({})
+    property bool maintenanceChoicesChanged: false
+    property bool downgradeConfirmed: false
     property var detailRow: null
     property var validationResult: null
     property string token: ""
@@ -42,6 +47,17 @@ Item {
     })
     readonly property var selectedRows: rows.filter(function(row) { return root.selected[root.key(row)] === true })
     readonly property bool hasLegacySelection: selectedRows.some(function(row) { return row.mode === "copy" })
+    readonly property var maintenance: inventoryData.maintenance || ({})
+    readonly property var reconciliation: maintenance.reconciliation || ({ available: false, reason: "Recovery review is unavailable from this backend." })
+    readonly property var downgrade: maintenance.downgrade || ({ available: false, reason: "Downgrade is unavailable from this backend." })
+    readonly property bool maintenancePreview: ["recover", "reconcile", "prepare-downgrade"].indexOf(previewOperation) >= 0
+    readonly property bool canApprovePreview: !!preview && !busy && token !== "" && preview.ready !== false
+        && (!maintenancePreview || preview.ready === true)
+        && !maintenanceChoicesChanged
+        && ((preview.changes || []).length > 0 || (maintenancePreview && preview.ready === true && !!preview.evidencePath))
+        && (previewOperation !== "prepare-downgrade" || downgradeConfirmed)
+    readonly property bool conflictChoicesComplete: !!preview && (preview.conflicts || []).length > 0
+        && preview.conflicts.every(function(conflict) { return root.recoveryDispositions[conflict.path] === "preserve-external" })
     readonly property var recovery: inventoryData.recovery || ({ writes_blocked: false, status: "absent", pending: false })
     // QVariantMap turns a null schema version into undefined in Qt; the setup flags remain explicit booleans.
     readonly property bool protocolReady: inventoryData.initializationRequired !== undefined && inventoryData.migrationRequired !== undefined
@@ -149,17 +165,28 @@ Item {
         if (value.project === undefined) value.project = project
         backend.send(value)
     }
-    function requestPreview(value) {
+    function requestPreview(value, focusItem) {
         if (busy) return
         let setup = value.operation === "initialize" || value.operation === "migrate"
         let legacy = value.operation === "legacy-remove" || value.operation === "legacy-enable"
-        if (value.operation !== "recover" && !(setup ? !recovery.writes_blocked && protocolReady : legacy ? canLegacyWrite : canWrite)) {
+        let maintenance = value.operation === "recover" || value.operation === "reconcile" || value.operation === "prepare-downgrade"
+        if ((value.operation === "reconcile" && reconciliation.available !== true)
+                || (value.operation === "prepare-downgrade" && downgrade.available !== true)) {
+            messageError = true
+            message = value.operation === "reconcile" ? reconciliation.reason : downgrade.reason
+            return
+        }
+        if (!maintenance && !(setup ? !recovery.writes_blocked && protocolReady : legacy ? canLegacyWrite : canWrite)) {
             messageError = true
             message = writeBlockReason
             return
         }
+        if (focusItem) previewReturnFocus = focusItem
+        else if (previewOperation !== value.operation) previewReturnFocus = null
+        previewOperation = value.operation
         preview = null
         token = ""
+        downgradeConfirmed = false
         value.action = "preview"
         if (instances.length) value.instances = instances
         request(value)
@@ -249,8 +276,22 @@ Item {
     function legacyRemove() {
         requestPreview({ operation: "legacy-remove", names: selectedRows.map(function(row) { return row.name }) })
     }
+    function toggleRecoveryChoice(path) {
+        if (busy || !preview || preview.resuming) return
+        let conflict = (preview.conflicts || []).find(function(item) { return item.path === path })
+        if (!conflict || (conflict.choices || []).indexOf("preserve-external") < 0) return
+        let next = Object.assign({}, recoveryDispositions)
+        if (next[path]) delete next[path]
+        else next[path] = "preserve-external"
+        recoveryDispositions = next
+        maintenanceChoicesChanged = true
+    }
+    function reviewRecoveryChoices() {
+        if (busy || !conflictChoicesComplete || !preview || preview.resuming) return
+        requestPreview({ operation: "reconcile", dispositions: Object.assign({}, recoveryDispositions) })
+    }
     function approve() {
-        if (busy || token === "") return
+        if (!canApprovePreview) return
         let approval = token
         token = ""
         request({ action: "apply", token: approval })
@@ -266,7 +307,14 @@ Item {
             messageError = false
             message = "Preview cancelled. No changes from this preview were applied."
         }
-        Qt.callLater(function() { if (root.tab < 2 && !root.dialog && !root.preview) searchField.forceActiveFocus() })
+        restoreDialogFocus()
+    }
+    function restoreDialogFocus() {
+        Qt.callLater(function() {
+            if (root.busy || root.dialog || root.preview) return
+            if (root.previewReturnFocus && root.previewReturnFocus.visible && root.previewReturnFocus.enabled) root.previewReturnFocus.forceActiveFocus()
+            else if (root.tab < 2) searchField.forceActiveFocus()
+        })
     }
     function sampleView(view) {
         if (!demo || busy) return "refused"
@@ -314,13 +362,25 @@ Item {
             } else if (result.preview) {
                 root.preview = result.preview
                 root.token = result.token
+                let choices = ({})
+                for (let conflict of (result.preview.conflicts || [])) {
+                    if (conflict.disposition === "preserve-external") choices[conflict.path] = conflict.disposition
+                }
+                root.recoveryDispositions = choices
+                root.maintenanceChoicesChanged = false
+                root.downgradeConfirmed = false
                 root.message = "Review the exact paths and warnings before applying."
             } else if (result.applied) {
                 root.preview = null
                 root.token = ""
                 root.dialog = ""
-                root.message = result.applied.status === "committed" ? "Changes applied. Start fresh client sessions to verify discovery." : "No changes were needed."
+                root.message = result.applied.status === "reconciled" ? "Recovery reconciled. Preserved paths remain outside manager ownership."
+                    : result.applied.status === "rolled-back" ? "Strict recovery completed. Recorded paths restored."
+                    : result.applied.status === "committed" && root.previewOperation === "prepare-downgrade" ? "Downgrade prepared for 0.5.3. The saved v1 catalog has been restored."
+                    : result.applied.status === "committed" ? "Changes applied. Start fresh client sessions to verify discovery." : "No changes were needed."
                 root.refresh(true)
+            } else if (result.cancelled) {
+                root.restoreDialogFocus()
             } else if (result.validation) {
                 root.validationResult = result.validation
                 root.messageError = result.validation.errors.length > 0
