@@ -439,6 +439,57 @@ console.log(JSON.stringify((await manager.resolve()).skills));
         with self.assertRaisesRegex(policy.ProfileBlocked, "admitted catalog"):
             self.preview(["new-namespace/name"], environmentIds=["omp"])
 
+    def shared_omp(self):
+        self.install("omp")
+        config = self.home / ".omp/agent/config.yml"
+        config.parent.mkdir(parents=True)
+        config.write_text("extensions:\n  - " + str(self.extension / "omp.ts") + "\n")
+        saved = defaults()
+        saved["resourceDefaults"]["skills"]["enabledSkills"] = ["demo", "A", "unavailable"]
+        self.write(self.store, saved)
+
+    def test_shared_omp_preserves_saved_local_names_and_removes_only_confirmed_names(self):
+        self.shared_omp()
+        details = self.inspect(["pi", "omp"])
+        self.assertEqual(details["before"]["value"], ["demo", "A", "unavailable"])
+        before = snapshot(self.home, links=True)
+        preview = self.preview(details["before"]["value"], environmentIds=["pi", "omp"])
+        self.assertEqual(preview["preview"]["runtimeProfile"]["after"]["value"], details["before"]["value"])
+        self.bridge.handle({"action": "cancel"})
+        self.assertEqual(snapshot(self.home, links=True), before)
+        preview = self.preview(["demo"], environmentIds=["pi", "omp"],
+                               removeUnavailable=True, removedNamesConfirmed=["A", "unavailable"])
+        self.assertEqual(snapshot(self.home, links=True), before)
+        self.apply(preview)
+        self.assertEqual(self.saved(), ["demo"])
+        new = self.skill(self.ctx.pi / "skills/new-skill", name="new-skill")
+        self.register([new])
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(policy.ProfileBlocked, "OMP new names"):
+            self.preview(["demo", "new-skill"], environmentIds=["pi", "omp"])
+        self.assertIsNone(self.bridge.pending)
+        self.assertEqual(snapshot(self.home, links=True), before)
+
+    def test_shared_omp_saved_native_exclusion_still_blocks_without_writes(self):
+        self.shared_omp()
+        target = self.ctx.pi / "skills/demo/SKILL.md"
+        self.write(self.settings, {"packages": [str(self.extension)], "skills": ["-" + str(target)]})
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(policy.ProfileBlocked, "native-excluded"):
+            self.preview(["demo"], environmentIds=["pi", "omp"])
+        self.assertIsNone(self.bridge.pending)
+        self.assertEqual(snapshot(self.home, links=True), before)
+
+    def test_shared_omp_saved_ambiguous_source_still_blocks_without_writes(self):
+        self.shared_omp()
+        other = self.skill(self.ctx.pi / "skills/another-demo", name="demo")
+        self.register([other])
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(policy.ProfileBlocked, "ambiguous"):
+            self.preview(["demo"], environmentIds=["pi", "omp"])
+        self.assertIsNone(self.bridge.pending)
+        self.assertEqual(snapshot(self.home, links=True), before)
+
     def test_custom_launcher_override_mode_project_and_extensions_block(self):
         for key in ("PI_WEBUI_SETTINGS_FILE", "NODE_OPTIONS", "T3_PI_RESOURCE_PROFILES"):
             with patch.dict(os.environ, {key: "untrusted"}), self.subTest(key=key), self.assertRaises(policy.ProfileBlocked):

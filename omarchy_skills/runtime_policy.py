@@ -19,6 +19,7 @@ from .runtime_profiles import MAX_BYTES, Profile, RuntimeBridge
 
 EXTENSION = "@firstpick/pi-extension-setup-skills"
 UTILITY = "@firstpick/pi-utils"
+OMP_ADMISSION_REASON = "OMP new names require supported host-admitted catalog readback; filesystem presence does not establish native names or namespaces"
 UNKNOWN = {"savedDefaultOnly": True, "effective": "unknown", "activeSession": "unknown",
            "sessionPins": "unknown", "adoption": "unknown", "refreshPending": True}
 OVERRIDES = ("PI_CODING_AGENT_DIR", "PI_CONFIG_DIR", "PI_CONFIG_FILES", "OMP_PROFILE", "PI_PROFILE",
@@ -437,7 +438,7 @@ def _names(plan, data, contexts):
         if any(entry["denied"] for entry in entries):
             reasons.append("Pi extension rediscovery could expose a native-excluded source; preserve native policy")
         if any(context["environment"].spec.client is envs.Client.OMP for context in contexts):
-            reasons.append("OMP new names require supported host-admitted catalog readback; filesystem presence does not establish native names or namespaces")
+            reasons.append(OMP_ADMISSION_REASON)
         visible.append({"name": name, "sourceIds": ids, "paths": sorted({entry["path"] for entry in entries}), "selectable": not reasons, "reasons": reasons})
     return visible
 
@@ -534,9 +535,9 @@ def prepare(ctx, request, *, demo=False):
                     continue
                 item = visible.get(name)
                 if item is None or not item["selectable"]:
-                    # Existing OMP names can remain opaque. New ones never gain
-                    # authorization from saved-name or caller version assertions.
-                    if name in saved and all(context["environment"].spec.client is envs.Client.OMP for context in contexts):
+                    # Retaining a saved shared name needs no new OMP admission.
+                    # Pi ambiguity and native restrictions still block it.
+                    if name in saved and item is not None and item["reasons"] == [OMP_ADMISSION_REASON]:
                         continue
                     raise ProfileBlocked("Cannot select " + name + ": " + ("; ".join(item["reasons"]) if item else "no verified current source-ID/runtime-name mapping; OMP requires native admitted catalog readback"), details)
         # Inheritance can rediscover all Pi candidates. Native exclusions must

@@ -391,3 +391,15 @@ Astra R1: request changes, 7/10. Astra-R1-1 is accepted. The parent independentl
 Correction `844f08d` subsequently passed the complete host suite (645 tests, 159.240 seconds, zero skips) and exact-tree Arch package checks (645 tests, 248.092 seconds, zero skips; 116-file release validation). The first quiet host command ended with unexplained SIGTERM/143 and no test output; it is not a pass. No OOM or memory-pressure event was recorded. A repeat with per-test progress and signal tracing completed normally. The guest continued independently and built its package successfully.
 
 The corrected package is installed in the KDE Wayland guest. Desktop-entry launch, the retained 40-source library, zero-change link recheck and explicit shared Pi/OMP profile inspection passed. Catalog/settings hashes and all 122 original files remain unchanged. Astra R2 independently passed 58 focused tests and four additional probes, accepted the correction at 9/10 and closed R1-1. Parent disposition: accepted as resolved, supported by the actual writer tests, fresh retry/downgrade probes and final package checks. Both Astra rounds are complete. Neon R1 remains pending; no final council or full-parity completion is claimed.
+
+### Final Neon R1 disposition
+
+Neon R1 scored the earlier bounded candidate 8.5/10 and accepted it subject to F1. Parent dispositions:
+
+- **F1 accepted:** a saved, registered Pi name in a shared Pi/OMP profile was rejected solely by the gate for adding new OMP names. The parent reproduced the failure through the actual utility/Bridge boundary. Retaining a saved name now bypasses only that exact OMP admission reason; any ambiguity, native exclusion or other reason still blocks. New unsaved names remain blocked. Regression checks cover the editor's prepopulated selection, explicit removal of other saved names, a new local name, and saved ambiguous/excluded sources. Final checks and a bounded Neon R2 remain required.
+- **F2 deferred:** details can repeat the same path for several discovery readers without their reader labels. Provenance remains stored; this is a display clarity improvement with no change to source identity or mutations.
+- **F3 deferred:** completed external journals can retain the red filesystem-only-recovery explanation. The completed/no-write-block status is correct and the recovery action is disabled. Restricting this warning to pending recovery is minor presentation follow-up.
+- **F4 deferred:** unsupported native clients can receive a generic custom-profile explanation and a duplicated instance prefix. Exact blocked cells and zero-write refusal are correct; client-specific wording is diagnostic polish.
+- **F5 accepted:** the Wayland acceptance statement was already corrected in `0a11322`; the legacy-copy instructions now name the actual **Legacy cleanup…** button. Native Xorg, GNOME and actual Omarchy runtime remain unverified.
+
+These minor deferred findings do not authorize broader capability claims. Full parity remains incomplete, and the plan stays planned.

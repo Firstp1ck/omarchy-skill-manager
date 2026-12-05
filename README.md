@@ -125,7 +125,7 @@ Open **Recovery & legacy** when startup reports a pending operation. Strict reco
 
 ## Existing copies
 
-Entries created by older versions appear as **legacy copies**. They are not automatically converted or overwritten. Select them and choose **Review removal…** to review deletion of unchanged managed copies, then link their original source. Modified copies are protected. Unowned existing entries are never adopted for deletion.
+Entries created by older versions appear as **legacy copies**. They are not automatically converted or overwritten. Select them and choose **Legacy cleanup…** to review deletion of unchanged managed copies, then link their original source. Modified copies are protected. Unowned existing entries are never adopted for deletion.
 
 ## Update or remove the app
 
