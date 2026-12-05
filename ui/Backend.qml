@@ -82,7 +82,7 @@ Item {
             onRead: function(line) {
                 if (root.protocolBroken) return
                 try {
-                    var reply = JSON.parse(line)
+                    const reply = JSON.parse(line)
                     if (!reply || typeof reply !== "object" || Array.isArray(reply) || !Number.isInteger(reply.id)) throw new Error("Invalid reply")
                     if (reply.id !== root.serial || !root.busy) return
                     if (typeof reply.error !== "string" && (reply.result === null || typeof reply.result !== "object" || Array.isArray(reply.result))) throw new Error("Invalid reply")

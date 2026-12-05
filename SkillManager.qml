@@ -3,6 +3,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons
+import qs.Commons as Commons
 import "ui" as Host
 import "omarchy_skills/qml" as UI
 
@@ -24,12 +25,12 @@ Item {
     }
     UI.Theme {
         id: hostTheme
-        background: Color.background
-        surface: Style.normalFillFor(Color.foreground, Color.accent)
-        foreground: Color.foreground
-        accent: Color.accent
-        urgent: Color.urgent
-        border: Color.popups.border
+        background: Commons.Color.background
+        surface: Style.normalFillFor(Commons.Color.foreground, Commons.Color.accent)
+        foreground: Commons.Color.foreground
+        accent: Commons.Color.accent
+        urgent: Commons.Color.urgent
+        border: Commons.Color.popups.border
         cornerRadius: Style.cornerRadius
         font: Style.font
         function space(value) { return Style.space(value) }
@@ -51,15 +52,15 @@ Item {
         WlrLayershell.namespace: "firstpick-skill-manager"
         WlrLayershell.layer: WlrLayer.Overlay
         WlrLayershell.keyboardFocus: root.opened ? WlrKeyboardFocus.Exclusive : WlrKeyboardFocus.None
-        Rectangle { anchors.fill: parent; color: Color.menu.scrim }
+        Rectangle { anchors.fill: parent; color: Commons.Color.menu.scrim }
         MouseArea { anchors.fill: parent; onClicked: content.dismiss() }
         Rectangle {
             id: card
             anchors.centerIn: parent
             width: Math.min(parent.width - Style.space(32), Style.space(1120))
             height: Math.min(parent.height - Style.space(40), Style.space(760))
-            color: Color.background
-            border.color: Color.popups.border
+            color: Commons.Color.background
+            border.color: Commons.Color.popups.border
             border.width: Math.max(1, Style.space(2))
             radius: Style.cornerRadius
             MouseArea { anchors.fill: parent }

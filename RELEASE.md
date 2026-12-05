@@ -70,10 +70,12 @@ this rename. Its 14 GUI journeys and final council corrections are recorded in
 commits. The renamed candidate needs its own build, layout and compatibility
 checks; earlier screenshots retain their recorded provenance.
 
-Ordinary Arch/KDE Plasma Wayland was exercised. Native Omarchy lifecycle, GNOME,
-native Xorg and several client/account integrations remain incomplete. A renamed
-app is not a new compatibility claim. See the README for supported controls and
-explicit capability refusals.
+Ordinary Arch/KDE Plasma Wayland was exercised. The actual Omarchy shell's panel
+and helper lifecycle also passed on an isolated headless wlroots compositor;
+see `docs/omarchy-runtime-smoke.md` for the environment, theme correction and
+fault/retry evidence. Full Hyprland-session integration, GNOME, native Xorg and
+several client/account integrations remain incomplete. See the README for
+supported controls and explicit capability refusals.
 
 ## Publish after local preparation
 

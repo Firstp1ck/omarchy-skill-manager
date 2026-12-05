@@ -16,6 +16,15 @@ def known_metadata_warning(root: Path, warning: str) -> bool:
         "Type QProcess::ExitStatus of parameter exitStatus in signal called exited was not found",
     )):
         return True
+    screen = re.match(r'Warning: (SkillManager\.qml):(\d+):\d+: Member "name" not found on type "QuickshellScreenInfo"', warning)
+    if screen:
+        # Quickshell 0.3.2 exports ShellScreen.name, and native captureGeometry
+        # reads it successfully; qmllint loses this metadata through panel.screen.
+        try:
+            line = (root / screen[1]).read_text().splitlines()[int(screen[2]) - 1]
+        except (OSError, IndexError):
+            return False
+        return 'screen: panel.screen ? panel.screen.name : ""' in line
     match = re.match(r'Warning: (.+\.qml):(\d+):\d+: Member "(\w+)" not found on type "QObject"', warning)
     if not match:
         return False

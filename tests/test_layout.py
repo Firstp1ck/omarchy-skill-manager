@@ -22,7 +22,7 @@ class LayoutContractTests(unittest.TestCase):
         self.assertIn("required property var theme", field)
         self.assertNotIn("radius: 7", button + field)
         main = (ROOT / "SkillManager.qml").read_text()
-        self.assertIn("border.color: Color.popups.border", main)
+        self.assertIn("border.color: Commons.Color.popups.border", main)
         self.assertIn("radius: Style.cornerRadius", main)
         self.assertIn("Style.space(1120)", main)
 
@@ -227,6 +227,18 @@ class LayoutContractTests(unittest.TestCase):
             self.assertFalse(linter.known_metadata_warning(root, warning))
             path.write_text("font.pixelSize: Style.font.nonexistent\n")
             self.assertFalse(linter.known_metadata_warning(root, warning.replace('"body"', '"nonexistent"')))
+
+    def test_screen_metadata_exception_requires_the_verified_property_and_wrapper(self):
+        warning = 'Warning: SkillManager.qml:1:49: Member "name" not found on type "QuickshellScreenInfo" [missing-property]'
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "SkillManager.qml"
+            path.write_text('screen: panel.screen ? panel.screen.name : ""\n')
+            self.assertTrue(linter.known_metadata_warning(root, warning))
+            self.assertFalse(linter.known_metadata_warning(root, warning.replace('"name"', '"missing"')))
+            self.assertFalse(linter.known_metadata_warning(root, warning.replace('SkillManager.qml', 'Other.qml')))
+            path.write_text('screen: unrelated.name\n')
+            self.assertFalse(linter.known_metadata_warning(root, warning))
 
     def test_workspace_commits_only_after_successful_inventory(self):
         main = (QML / "SkillContent.qml").read_text()
