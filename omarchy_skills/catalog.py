@@ -137,6 +137,16 @@ def load(ctx):
         raise SkillError("Initialize or migrate the catalog explicitly before using source-ID operations")
     try:
         data = json.loads(node_bytes(snapshot(ctx.state / "state.json")))
+    except (ValueError, TypeError, KeyError) as exc:
+        raise SkillError("Invalid schema-v2 catalog; preserve state and review ownership") from exc
+    return validate(ctx, data)
+
+
+def validate(ctx, data):
+    """Validate a decoded saved catalog without mutating filesystem state."""
+    try:
+        if type(data["version"]) is not int or data["version"] != 2:
+            raise ValueError("unknown schema")
         if data["scope"] != ctx.scope or data["state_path"] != str(ctx.state):
             raise ValueError("wrong catalog context")
         for key in ("sources", "deployments", "bindings", "instances"):

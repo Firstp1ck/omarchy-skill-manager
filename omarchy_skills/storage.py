@@ -152,6 +152,9 @@ class Plan:
                 raise SkillError(f"Overlapping transaction paths: {path}")
         self.changes.append(Change(path, before, after, reason, links, entry_identity(path)))
 
+    def verify_written(self, written: dict) -> None:
+        """Optional final resource verification after our writes, before commit."""
+
     def preview(self) -> dict:
         return {"title": self.title, "scope": self.ctx.scope,
                 "project": str(self.ctx.project) if self.ctx.project else None,
@@ -197,7 +200,7 @@ def apply(plan: Plan) -> dict:
     plan.verify_roots()
     with locked(plan.ctx):
         plan.verify_roots()
-        if _pending(plan.ctx):
+        if recovery_status(plan.ctx)["writes_blocked"]:
             raise SkillError("An interrupted transaction needs recovery; open Controls > Preview recovery first")
         for path, expected, source in plan.guards:
             if digest(guarded_snapshot(path, source)) != expected:
@@ -208,6 +211,11 @@ def apply(plan: Plan) -> dict:
             return {"status": "unchanged", **plan.preview()}
         record = {"version": 1, "status": "applying", "scope": plan.ctx.scope,
                   "state": str(plan.ctx.state), "changes": [c.record() for c in plan.changes]}
+        for boundary in (plan.ctx.home, plan.ctx.config, plan.ctx.data, plan.ctx.state):
+            _recovery_path(str(boundary))
+        _validated_v1_changes(record, plan.ctx)
+        if len(node_bytes(json_node(record))) > MAX_BYTES * 40:
+            raise SkillError("Transaction journal would exceed the recovery read limit")
         _journal(plan.ctx, record)
         applied: list[tuple[Change, tuple[int, int] | None]] = []
         try:
@@ -222,6 +230,8 @@ def apply(plan: Plan) -> dict:
                     replace(change.path, change.after)
                 applied[-1] = (change, entry_identity(change.path))
             plan.verify_roots()
+            plan.verify_written({change.path: (change.after, identity, change.links)
+                                 for change, identity in applied})
             record["status"] = "committed"
             _journal(plan.ctx, record)
         except BaseException as exc:
@@ -453,7 +463,7 @@ def recovery_status(ctx: Context) -> RecoveryStatus:
         result["context"]["valid"] = valid_context
         if not valid_context:
             raise _InvalidRecovery("context-mismatch", "Recovery journal belongs to a different state directory or scope")
-        changes = _recovery_changes(record, ctx)
+        changes = _validated_v1_changes(record, ctx)
     except (ValueError, UnicodeError, RecursionError, SkillError) as exc:
         result.update(status="invalid", writes_blocked=True,
                       write_block_reason="Recovery evidence failed validation; preserve it for repair")
@@ -514,42 +524,182 @@ def recovery_status(ctx: Context) -> RecoveryStatus:
 
 
 def recovery_plan(ctx: Context) -> Plan:
-    record = _pending(ctx)
-    plan = Plan(ctx, title="Recover interrupted skill transaction")
-    if not record:
-        return plan
-    if record.get("state") != str(ctx.state) or record.get("version") != 1:
-        raise SkillError("Recovery record belongs to a different context or version")
-    for item in reversed(record["changes"]):
-        path = Path(item["path"])
-        # Journals are private local state, not portable plans from another machine.
-        if not path.is_absolute() or ".." in path.parts or not (
-            path.is_relative_to(ctx.home) or (ctx.project and path.is_relative_to(ctx.project))
-            or path.is_relative_to(ctx.state) or path.is_relative_to(ctx.config)
-        ):
-            raise SkillError("Recovery path is outside the selected context")
-        links = item.get("links") is True
-        current = snapshot(path, links=links)
-        if current not in (None, item["before"], item["after"]):
-            raise SkillError(f"Recovery would overwrite an intervening edit: {path}")
-        plan.add(path, item["before"], "restore pre-transaction entry", links=links)
+    from .maintenance import MaintenancePlan, reconcile
+    status = recovery_status(ctx)
+    if not status["writes_blocked"]:
+        plan = MaintenancePlan(ctx, "Recover interrupted skill transaction")
+        plan.observe(ctx.state / "transaction.json", links=False)
+    else:
+        plan = reconcile(ctx)
+        if plan.details.get("requiredDispositions") or plan.reconciliation.get("dispositions"):
+            paths = ", ".join(plan.details.get("requiredDispositions", []) or plan.reconciliation["dispositions"])
+            raise SkillError(f"Recovery would preserve an intervening edit: {paths}; use Review recovery conflicts and choose explicit dispositions")
+    plan.strict_recovery = True
     return plan
 
 
 def recover(ctx: Context, expected: Plan) -> dict:
-    with locked(ctx):
-        fresh = recovery_plan(ctx)
-        if [c.record() for c in fresh.changes] != [c.record() for c in expected.changes]:
-            raise SkillError("Recovery state changed since preview")
-        record = _pending(ctx)
-        if record is None:
-            return {"status": "unchanged"}
-        for change in fresh.changes:
+    from .maintenance import MaintenancePlan
+    if not isinstance(expected, MaintenancePlan) or not getattr(expected, "strict_recovery", False) or expected.ctx != ctx:
+        raise SkillError("Recovery requires a retained strict recovery preview for this context")
+    if expected.reconciliation is None:
+        with locked(ctx):
+            expected.record_created_routes(ctx.state / "transaction.json")
+            expected.verify_evidence()
+            if recovery_status(ctx)["writes_blocked"]:
+                raise SkillError("Recovery state changed since preview")
+        return {"status": "unchanged", **expected.preview()}
+    return {**apply_reconciliation(expected), "status": "rolled-back"}
+
+
+def _maintenance_v1(record, ctx):
+    if set(record) - {"version", "status", "state", "scope", "changes"}:
+        raise SkillError("Unsupported journal fields/kind; this maintenance coordinator handles filesystem v1 transactions only")
+    changes = _recovery_changes(record, ctx)
+    for item in changes:
+        if set(item) - {"path", "before", "after", "links", "reason"}:
+            raise SkillError("Unsupported journal change kind; preserve evidence for a compatible coordinator")
+
+
+def _validated_v1_changes(record, ctx):
+    extras = set(record) - {"version", "status", "state", "scope", "changes"}
+    if extras:
+        if extras != {"maintenance"} or record["status"] != "rolled-back":
+            raise _InvalidRecovery("unsupported-fields", "Recovery journal contains unsupported fields or kind")
+        envelope = record["maintenance"]
+        if not isinstance(envelope, dict) or envelope.get("version") != 2:
+            raise _InvalidRecovery("invalid-maintenance", "Completed reconciliation evidence is invalid")
+        maintenance_record(ctx, json_node(envelope))
+        original = json.loads(node_bytes(envelope["original"]), object_pairs_hook=_recovery_object)
+        if {key: value for key, value in record.items() if key != "maintenance"} != {**original, "status": "rolled-back"}:
+            raise _InvalidRecovery("invalid-maintenance", "Completed reconciliation differs from its original evidence")
+    changes = _recovery_changes(record, ctx)
+    for item in changes:
+        if set(item) - {"path", "before", "after", "links", "reason"}:
+            raise _InvalidRecovery("unsupported-change", "Recovery journal contains an unsupported change kind", item["path"])
+    return changes
+
+
+def maintenance_record(ctx: Context, node: dict | None) -> dict | None:
+    """Validate the complete bounded maintenance envelope before reading paths.
+
+    Version 2 is a roll-forward reconciliation, never a force-clear. Older
+    binaries reject its recovery version and their ordinary writes see pending.
+    The final v1 wrapper retains the exact original file plus the full envelope.
+    """
+    if node is None:
+        return None
+    try:
+        _recovery_node(node, False)
+        if node["kind"] != "file":
+            raise ValueError("journal must be a file")
+        record = json.loads(node_bytes(node), object_pairs_hook=_recovery_object)
+        if not isinstance(record, dict) or type(record.get("version")) is not int:
+            raise ValueError("invalid journal version")
+        if record.get("state") != str(ctx.state) or record.get("scope", ctx.scope) != ctx.scope:
+            raise ValueError("journal context mismatch")
+        if record.get("status") not in ("applying", "needs-recovery", "committed", "rolled-back"):
+            raise ValueError("unknown journal status")
+        if record["version"] == 1:
+            if record["status"] in ("committed", "rolled-back"):
+                return None
+            _maintenance_v1(record, ctx)
+        elif record["version"] == 2:
+            if set(record) != {"version", "status", "state", "scope", "changes", "original", "dispositions", "kind"}:
+                raise ValueError("invalid reconciliation fields")
+            if record["kind"] != "reconciliation" or record["status"] != "applying":
+                raise ValueError("unsupported reconciliation kind/status")
+            _recovery_node(record["original"], False)
+            original = json.loads(node_bytes(record["original"]), object_pairs_hook=_recovery_object)
+            if (type(original.get("version")) is not int or original["version"] != 1
+                    or original.get("state") != str(ctx.state)
+                    or original.get("scope", ctx.scope) != ctx.scope
+                    or original.get("status") not in ("applying", "needs-recovery")):
+                raise ValueError("invalid original recovery evidence")
+            _maintenance_v1(original, ctx)
+            _recovery_changes(record, ctx)
+            choices = record["dispositions"]
+            if not isinstance(choices, dict) or len(choices) > MAX_FILES:
+                raise ValueError("invalid conflict dispositions")
+            original_paths = {item["path"] for item in original["changes"]}
+            for path, choice in choices.items():
+                if path not in original_paths or choice != "preserve-external":
+                    raise ValueError("invalid preserved conflict")
+            allowed = original_paths | {str(ctx.state / "state.json")}
+            if any(item["path"] not in allowed or item["path"] in choices for item in record["changes"]):
+                raise ValueError("reconciliation writes outside original evidence/catalog")
+        else:
+            raise ValueError("unsupported journal version")
+        return record if record["status"] in ("applying", "needs-recovery") else None
+    except (ValueError, TypeError, KeyError, AttributeError, RecursionError, SkillError) as exc:
+        raise SkillError("Invalid maintenance journal; preserve evidence and repair it before retrying") from exc
+
+
+def reconciliation_record(plan: Plan) -> dict:
+    retained = plan.reconciliation
+    if retained.get("version") == 2:
+        return retained
+    return {"version": 2, "kind": "reconciliation", "status": "applying",
+            "state": str(plan.ctx.state), "scope": plan.ctx.scope,
+            "original": retained["original"], "dispositions": retained["dispositions"],
+            "changes": [change.record() for change in plan.changes]}
+
+
+def reconciliation_evidence(ctx: Context, record: dict) -> tuple[Path, dict]:
+    node = json_node(record)
+    maintenance_record(ctx, node)
+    name = hashlib.sha256(node_bytes(node)).hexdigest() + ".json"
+    return ctx.state / "recovery-evidence" / name, node
+
+
+def check_reconciliation_evidence(path: Path, expected: dict) -> dict | None:
+    no_links(path)
+    if exists(path.parent):
+        info = path.parent.stat(follow_symlinks=False)
+        if not path.parent.is_dir() or info.st_uid != os.getuid() or info.st_mode & 0o777 != 0o700:
+            raise SkillError(f"Recovery evidence directory must be owned by you with mode 0700: {path.parent}")
+    current = snapshot(path)
+    if current is not None:
+        info = path.stat(follow_symlinks=False)
+        if current != expected or info.st_uid != os.getuid():
+            raise SkillError(f"Recovery evidence collision; preserve it and repair the artifact without overwriting: {path}")
+    return current
+
+
+def apply_reconciliation(plan: Plan) -> dict:
+    """Apply an approved maintenance plan under the existing filesystem lock.
+
+    A failure deliberately keeps the forward journal pending. Each write can be
+    resumed from only its recorded before/after state, and catalog consistency
+    is checked again by the maintenance builder before a resumed confirmation.
+    """
+    if not plan.details.get("ready"):
+        raise SkillError("Choose preserve-external explicitly for every recovery conflict")
+    with locked(plan.ctx):
+        plan.verify_evidence()
+        for change in plan.changes:
             change.verify_before()
-            if change.links:
-                replace(change.path, change.after, links=True)
-            else:
-                replace(change.path, change.after)
-        record["status"] = "rolled-back"
-        _journal(ctx, record)
-    return {"status": "rolled-back", **fresh.preview()}
+        record = reconciliation_record(plan)
+        # Persist append-only evidence independently of the replaceable journal.
+        evidence_path, evidence_node = reconciliation_evidence(plan.ctx, record)
+        original = json.loads(node_bytes(record["original"]), object_pairs_hook=_recovery_object)
+        completed = {**original, "status": "rolled-back", "maintenance": record}
+        _validated_v1_changes(completed, plan.ctx)
+        if len(node_bytes(json_node(completed))) > MAX_BYTES * 40:
+            raise SkillError("Completed reconciliation would exceed the recovery read limit")
+        if check_reconciliation_evidence(evidence_path, evidence_node) is None:
+            replace(evidence_path, evidence_node)
+            plan.record_created_routes(evidence_path)
+        evidence_identity = entry_identity(evidence_path)
+        _journal(plan.ctx, record)
+        written = {evidence_path: (evidence_node, evidence_identity, False)}
+        for change in plan.changes:
+            plan.verify_roots()
+            change.verify_before()
+            replace(change.path, change.after, links=change.links)
+            plan.record_created_routes(change.path)
+            written[change.path] = (change.after, entry_identity(change.path), change.links)
+        plan.verify_retained(written)
+        check_reconciliation_evidence(evidence_path, evidence_node)
+        _journal(plan.ctx, completed)
+    return {"status": "reconciled", **plan.preview()}

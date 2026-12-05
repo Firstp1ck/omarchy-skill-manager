@@ -10,10 +10,10 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import catalog, manager, policy
+from . import catalog, maintenance, manager, policy
 from .common import Context, SkillError, TOOLS, clean
 from .skills import inspect_source, validate
-from .storage import apply, recover, recovery_plan
+from .storage import apply, apply_reconciliation, recover, recovery_plan, recovery_status
 
 MAX_REQUEST = 1024 * 1024
 PLAN_TTL = 300
@@ -106,7 +106,10 @@ class Bridge:
             if self.clock() - pending["created"] > PLAN_TTL:
                 raise SkillError("Preview expired; preview the operation again")
             plan = pending["plan"]
-            result = recover(plan.ctx, plan) if pending["recover"] else apply(plan)
+            if pending.get("maintenance"):
+                result = apply_reconciliation(plan)
+            else:
+                result = recover(plan.ctx, plan) if pending["recover"] else apply(plan)
             return {"applied": result, "demo": self.demo}
         # A changed context/list/preview always invalidates the old confirmation.
         self.pending = None
@@ -116,8 +119,19 @@ class Bridge:
             raw_instances = request.get("instances", [])
             if not isinstance(raw_instances, list) or len(raw_instances) > 128:
                 raise SkillError("Invalid environment instance list")
-            data = manager.inventory(ctx, sources, instances=tuple(self.instance(value) for value in raw_instances),
-                                     environ={} if self.demo else None)
+            instances = tuple(self.instance(value) for value in raw_instances)
+            try:
+                data = manager.inventory(ctx, sources, instances=instances, environ={} if self.demo else None)
+            except SkillError as exc:
+                status = recovery_status(ctx)
+                if not status["writes_blocked"]:
+                    raise
+                data = {"skills": [], "library": [], "warnings": [clean(exc), "Pending recovery keeps this scope read-only; preserve its evidence for repair"],
+                        "policy_operations": [], "schemaVersion": None, "readOnly": True,
+                        "initializationRequired": False, "migrationRequired": False,
+                        "recovery": status, "environments": None, "configuredLocal": [],
+                        "environmentFingerprint": None, "bindings": [], "deployments": []}
+            data["maintenance"] = maintenance.availability(ctx)
             return {**data, "home": str(ctx.home), "scope": ctx.scope,
                     "project": str(ctx.project) if ctx.project else "", "demo": self.demo,
                     "targets": {tool: str(ctx.target(tool)) for tool in TOOLS}}
@@ -134,6 +148,10 @@ class Bridge:
         if action != "preview":
             raise SkillError("Unknown action")
         operation = text(request.get("operation"), "operation", limit=40)
+        if operation == "reconcile":
+            return self.confirm(maintenance.reconcile(ctx, request.get("dispositions")), maintenance_operation=True)
+        if operation == "prepare-downgrade":
+            return self.confirm(maintenance.downgrade(ctx, environ={} if self.demo else None))
         v2_operations = {"initialize", "migrate", "register", "attach", "detach", "recheck", "forget", "legacy-cleanup", "legacy-restore"}
         if operation in v2_operations:
             if any(key in request for key in ("all", "only", "bulk", "intent", "tools", "names", "alias")):
@@ -200,11 +218,11 @@ class Bridge:
                     self.path(str(path))
         return spec
 
-    def confirm(self, plan, *, recover_operation=False):
+    def confirm(self, plan, *, recover_operation=False, maintenance_operation=False):
         if self.demo and any(not change.path.resolve(strict=False).is_relative_to(self.base.home) for change in plan.changes):
             raise SkillError("Demo mode cannot change paths outside its temporary home")
         token = secrets.token_urlsafe(32)
-        self.pending = {"token": token, "created": self.clock(), "plan": plan, "recover": recover_operation}
+        self.pending = {"token": token, "created": self.clock(), "plan": plan, "recover": recover_operation, "maintenance": maintenance_operation}
         return {"preview": plan.preview(), "token": token, "expiresIn": PLAN_TTL, "demo": self.demo}
 
 
