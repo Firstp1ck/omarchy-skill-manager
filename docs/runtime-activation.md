@@ -47,7 +47,7 @@ A successful preview returns the ordinary approval token and `preview.runtimePro
 
 ## External recovery
 
-A pending version-3 external journal appears in `list.runtimeProfiles.recovery.available`. Filesystem-only recovery remains blocked. Preview recovery explicitly:
+A pending version-3 external journal appears in `list.runtimeProfiles.recovery.available`. Its read-only `retainedDispositions` map discloses previously approved preservation paths from validated pending evidence, or `{}` when none exist. After relaunch, present and retain these mandatory choices in the fresh recovery request. This metadata never grants approval; a fresh guarded preview and token are still required. Filesystem-only recovery remains blocked. Preview recovery explicitly:
 
 ```json
 {"action":"preview","operation":"runtime-recovery","environmentIds":["pi"],"fieldDisposition":"restore-before","dispositions":{}}

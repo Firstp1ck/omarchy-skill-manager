@@ -366,6 +366,7 @@ def availability(ctx, inventory, *, demo=False):
     status = inventory.get("recovery", {})
     return {**UNKNOWN, "candidates": candidates,
             "recovery": {"available": status.get("status") == "external-recovery", "ready": False,
+                         "retainedDispositions": copy.deepcopy(status.get("retainedDispositions", {})),
                          "reasons": ["Choose a trusted installed helper context and explicit field disposition"] if status.get("status") == "external-recovery" else []},
             "reasons": reasons}
 

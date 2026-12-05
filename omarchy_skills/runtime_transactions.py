@@ -270,7 +270,8 @@ def journal_status(ctx, record):
     pending = record["status"] in ("applying", "needs-recovery")
     return {"status": "external-recovery" if pending else "completed", "pending": pending,
             "writes_blocked": pending, "write_block_reason": "Use a trusted runtime recovery preview" if pending else None,
-            "kind": record["kind"], "external_progress": record["progress"]["external"]}
+            "kind": record["kind"], "external_progress": record["progress"]["external"],
+            "retainedDispositions": copy.deepcopy(record.get("dispositions", {})) if pending else {}}
 
 
 def _ordered(changes, ctx):

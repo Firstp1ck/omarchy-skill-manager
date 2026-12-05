@@ -16,7 +16,7 @@ from dataclasses import replace
 from test_catalog_v2 import CatalogSandbox
 from test_runtime_profiles import defaults
 from omarchy_skills import catalog, environments, runtime_policy as policy, runtime_transactions as tx, storage
-from omarchy_skills.common import SkillError, snapshot
+from omarchy_skills.common import SkillError, file_node, snapshot
 from omarchy_skills.gui import Bridge, serve
 
 PACKAGE = os.environ.get("SKILL_MANAGER_TEST_PI_UTILS")
@@ -433,6 +433,52 @@ class RuntimePolicyTests(CatalogSandbox):
         shutil.rmtree(self.utility)
         with self.assertRaisesRegex(policy.ProfileBlocked, "missing"):
             self.bridge.handle(request)
+
+    def test_relaunched_recovery_discloses_validated_prior_preservation_after_compensation(self):
+        preview = self.preview()
+        trusted = self.bridge.pending["trusted_bridge"]
+        path = self.home / "strict-config"
+        path.write_text("before")
+        plan = storage.Plan(self.ctx)
+        plan.add(path, file_node(b"after"), "strict fixture file")
+        operation = tx.prepare(plan, trusted.prepare(self.store, policy.Profile("global"), ["demo"], allow_name_removal=True))
+        class Interrupted(BaseException):
+            pass
+        real = tx._persist
+        def stop_when(state):
+            def persist(plan, record):
+                real(plan, record)
+                if record["progress"]["external"] == state:
+                    raise Interrupted()
+            return persist
+        with patch.object(tx, "_persist", side_effect=stop_when("saved")), self.assertRaises(Interrupted):
+            tx.apply(operation, trusted)
+        external = self.home / "external-config"
+        external.write_text("external")
+        path.unlink()
+        path.symlink_to(external)
+        choices = {str(path): "preserve-external"}
+        recovery = tx.recovery_preview(self.ctx, trusted, field_disposition="restore-before", dispositions=choices)
+        with patch.object(tx, "_persist", side_effect=stop_when("compensated")), self.assertRaises(Interrupted):
+            tx.recovery_apply(recovery, trusted)
+        self.bridge.close()
+        self.bridge = Bridge(self.ctx)
+        self.addCleanup(self.bridge.close)
+        before = snapshot(self.home, links=True)
+        with patch("omarchy_skills.runtime_profiles._invoke", side_effect=AssertionError("list started helper")):
+            details = self.bridge.handle({"action": "list"})["runtimeProfiles"]["recovery"]
+        self.assertEqual(snapshot(self.home, links=True), before)
+        self.assertFalse(details["ready"])
+        self.assertEqual(details["retainedDispositions"], choices)
+        details["retainedDispositions"].clear()
+        self.assertEqual(storage.recovery_status(self.ctx)["retainedDispositions"], choices)
+        request = {"action": "preview", "operation": "runtime-recovery", "environmentIds": ["pi"],
+                   "fieldDisposition": "restore-before", "dispositions": choices}
+        self.apply(self.bridge.handle(request))
+        self.assertEqual(path.readlink(), external)
+        self.assertEqual(external.read_text(), "external")
+        self.assertEqual(self.saved(), ["A", "unavailable"])
+        self.assertEqual(storage.recovery_status(self.ctx)["retainedDispositions"], {})
 
 
 class DemoRuntimePolicyTests(unittest.TestCase):
