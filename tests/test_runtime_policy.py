@@ -21,10 +21,11 @@ from omarchy_skills.gui import Bridge, serve
 
 PACKAGE = os.environ.get("SKILL_MANAGER_TEST_PI_UTILS")
 PI_PACKAGE = os.environ.get("SKILL_MANAGER_TEST_PI_PACKAGE")
-EXTENSION_SOURCE = Path("/home/firstpick/npm-packages/pi-extension-setup-skills")
+EXTENSION_SOURCE = (Path(os.environ.get("SKILL_MANAGER_TEST_SETUP_SKILLS",
+                                      Path(PACKAGE).resolve().parent / "pi-extension-setup-skills")) if PACKAGE else None)
 
 
-@unittest.skipUnless(PACKAGE and PI_PACKAGE and EXTENSION_SOURCE.is_dir(), "explicit installed utility, Pi package and setup-skills sources required")
+@unittest.skipUnless(PACKAGE and PI_PACKAGE and EXTENSION_SOURCE and EXTENSION_SOURCE.is_dir(), "explicit installed utility, Pi package and setup-skills sources required")
 class RuntimePolicyTests(CatalogSandbox):
     def setUp(self):
         super().setUp()

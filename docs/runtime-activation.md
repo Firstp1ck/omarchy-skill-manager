@@ -61,6 +61,6 @@ The engine retains uncertain saves for explicit recovery, even when the selected
 
 ## Verification
 
-Run `test_runtime_policy.py` with `SKILL_MANAGER_TEST_PI_UTILS` and `SKILL_MANAGER_TEST_PI_PACKAGE` set to trusted installed package roots. Fixtures copy the installed utility and setup-skills metadata/source into a disposable home. They never execute a skill or client. The suite verifies real helper saves, stdio/token handling, whole-field semantics, source/native conflicts, shared consumers, qualification drift, unrelated field saves and uncertain-result recovery. Demo routes refuse before host/helper qualification.
+Run `test_runtime_policy.py` with `SKILL_MANAGER_TEST_PI_UTILS` and `SKILL_MANAGER_TEST_PI_PACKAGE` set to trusted installed package roots. Setup-skills sources default to the utility package's sibling `pi-extension-setup-skills`; `SKILL_MANAGER_TEST_SETUP_SKILLS` can select an explicit trusted test source. Fixtures copy the installed utility and setup-skills metadata/source into a disposable home. They never execute a skill or client. The suite verifies real helper saves, stdio/token handling, whole-field semantics, source/native conflicts, shared consumers, qualification drift, unrelated field saves and uncertain-result recovery. Demo routes refuse before host/helper qualification.
 
 Installed client TUI behavior, active-session adoption, OMP admitted-name readback and the final desktop walkthrough remain separate acceptance gates.
