@@ -2,6 +2,8 @@
 
 This recipe builds a GUI-only package from a reviewed local source bundle. It does not download source or install Omarchy. The package declares Python 3.11+, `python-yaml`, `pyside6`, `qt6-declarative`, `qt6-svg` and `qt6-wayland`; build dependencies are `python-build`, `python-installer`, `python-setuptools` and `python-wheel`.
 
+Optional Pi/OMP saved-profile integration requires Node and an independently qualified existing `@firstpick/pi-utils` 0.3.3 installation. Node is an optional package dependency; the manager does not install npm packages or activate extensions. The relevant setup-skills version, default launch configuration, policy store and consumer scope still require qualification before any profile save.
+
 1. Run the repository tests and `python3 scripts/release.py` on the intended source tree.
 2. Run `python3 scripts/release.py --build --output /absolute/path/to/package-build`. Choose a new output directory.
 3. Copy `packaging/arch/PKGBUILD` beside the generated `firstpick.skill-manager-0.5.3.tar.gz` and its `.sha256` file.

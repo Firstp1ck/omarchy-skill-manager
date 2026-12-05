@@ -5,7 +5,7 @@
   "version": "0.5.3",
   "author": "Firstpick",
   "license": "MIT",
-  "description": "Link unchanged local skills across Pi, OpenCode, Claude Code, Cursor, and Codex CLI, with compatibility warnings.",
+  "description": "Discover and share unchanged local Agent Skills, with compatibility warnings and supported native controls.",
   "kinds": ["panel"],
   "entryPoints": {"panel": "SkillManager.qml"}
 }

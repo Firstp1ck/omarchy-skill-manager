@@ -47,6 +47,8 @@ omarchy pkg add python-yaml
 
 The plugin never runs this setup automatically.
 
+Optional Pi/OMP saved-profile integration also needs Node, a supported existing setup-skills installation and `@firstpick/pi-utils` 0.3.3. These are separate from the desktop GUI dependencies. The manager qualifies the installed configuration and reports missing prerequisites; it does not install or activate them.
+
 ## Install and open
 
 For the ordinary Arch desktop app, build the local [Arch package](packaging/arch/README.md) and open **Skill Manager** from the application menu or run `skill-manager`. The launcher opens the GUI and accepts `--demo` for temporary sample skills. It provides no skill-management commands.

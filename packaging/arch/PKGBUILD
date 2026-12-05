@@ -2,11 +2,12 @@
 pkgname=skill-manager
 pkgver=0.5.3
 pkgrel=1
-pkgdesc='Desktop GUI for linking unchanged local Agent Skills'
+pkgdesc='Desktop GUI for sharing unchanged Agent Skills and supported native settings'
 arch=('any')
 url='https://github.com/Firstp1ck/omarchy-skill-manager'
 license=('MIT')
 depends=('python>=3.11' 'python-yaml' 'pyside6' 'qt6-declarative' 'qt6-svg' 'qt6-wayland')
+optdepends=('nodejs: optional Pi/OMP saved-profile helper; supported pi-utils installation also required')
 makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
 # Run scripts/release.py --build first; place its tarball beside this recipe.
 source=("firstpick.skill-manager-${pkgver}.tar.gz")

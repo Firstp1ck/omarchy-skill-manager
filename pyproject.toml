@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "omarchy-skill-manager"
 version = "0.5.3"
-description = "Link unchanged local Agent Skills across Pi, OpenCode, Claude Code, Cursor and Codex CLI"
+description = "Share unchanged local Agent Skills and manage supported native settings across coding environments"
 requires-python = ">=3.11"
 dependencies = ["PyYAML>=6.0,<7"]
 license = "MIT"
