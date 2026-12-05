@@ -195,8 +195,6 @@ def _pending(ctx: Context) -> dict | None:
 
 def apply(plan: Plan) -> dict:
     plan.verify_roots()
-    if not plan.changes:
-        return {"status": "unchanged", **plan.preview()}
     with locked(plan.ctx):
         plan.verify_roots()
         if _pending(plan.ctx):
@@ -206,6 +204,8 @@ def apply(plan: Plan) -> dict:
                 raise SkillError(f"Source or state changed since preview: {path}")
         for change in plan.changes:
             change.verify_before()
+        if not plan.changes:
+            return {"status": "unchanged", **plan.preview()}
         record = {"version": 1, "status": "applying", "scope": plan.ctx.scope,
                   "state": str(plan.ctx.state), "changes": [c.record() for c in plan.changes]}
         _journal(plan.ctx, record)
