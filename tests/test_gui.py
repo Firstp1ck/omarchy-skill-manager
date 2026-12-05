@@ -211,7 +211,7 @@ class BridgeTests(Sandbox):
         self.assertEqual(snapshot(self.home, links=True), self.initial_snapshot)
 
     def test_backend_termination_cleans_demo_state(self):
-        helper = Path(__file__).resolve().parents[1] / "bin/skill-manager-backend"
+        helper = Path(__file__).resolve().parents[1] / "bin/sync-agent-skills-backend"
         process = subprocess.Popen([sys.executable, str(helper), "--demo"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         try:
             process.stdin.write('{"id":1,"action":"list"}\n')
@@ -230,7 +230,7 @@ class BridgeTests(Sandbox):
             process.stderr.close()
 
     def test_relocatable_backend_entrypoint(self):
-        helper = Path(__file__).resolve().parents[1] / "bin/skill-manager-backend"
+        helper = Path(__file__).resolve().parents[1] / "bin/sync-agent-skills-backend"
         result = subprocess.run([sys.executable, str(helper), "--demo"], input='{"id":1,"action":"list"}\n', text=True, capture_output=True, cwd=self.home, timeout=20)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertTrue(json.loads(result.stdout)["result"]["demo"])

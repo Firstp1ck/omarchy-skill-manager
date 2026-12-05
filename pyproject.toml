@@ -3,7 +3,7 @@ requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "omarchy-skill-manager"
+name = "sync-agent-skills"
 version = "0.5.3"
 description = "Share unchanged local Agent Skills and manage supported native settings across coding environments"
 requires-python = ">=3.11"
@@ -17,11 +17,11 @@ authors = [{name = "Firstpick"}]
 gui = ["PySide6>=6.8,<7"]
 
 [project.gui-scripts]
-skill-manager = "omarchy_skills.desktop:main"
+sync-agent-skills = "omarchy_skills.desktop:main"
 
 [project.urls]
-Repository = "https://github.com/Firstp1ck/omarchy-skill-manager"
-Issues = "https://github.com/Firstp1ck/omarchy-skill-manager/issues"
+Repository = "https://github.com/Firstp1ck/sync-agent-skills"
+Issues = "https://github.com/Firstp1ck/sync-agent-skills/issues"
 
 [tool.setuptools.packages.find]
 include = ["omarchy_skills*"]
@@ -30,5 +30,5 @@ include = ["omarchy_skills*"]
 omarchy_skills = ["qml/*.qml", "qml/*.svg", "*.mjs"]
 
 [tool.setuptools.data-files]
-"share/applications" = ["packaging/skill-manager.desktop"]
-"share/icons/hicolor/scalable/apps" = ["omarchy_skills/qml/skill-manager.svg"]
+"share/applications" = ["packaging/sync-agent-skills.desktop"]
+"share/icons/hicolor/scalable/apps" = ["omarchy_skills/qml/sync-agent-skills.svg"]

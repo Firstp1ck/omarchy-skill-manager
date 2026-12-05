@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import configparser
 import gzip
 import hashlib
 import io
@@ -21,10 +22,12 @@ ROOT_FILES = ("manifest.json", "SkillManager.qml", "LICENSE", "README.md", "TECH
 PUBLIC_DIRS = ("omarchy_skills", "ui", "bin", "tests", "scripts", ".github", "images", "marketplace", "packaging")
 SKIP_NAMES = {"__pycache__", ".git", ".venv", "node_modules", ".pytest_cache"}
 FORBIDDEN_CLI = ("bin/omarchy-skill-manager", "omarchy_skills/cli.py", "omarchy_skills/__main__.py", "tests/test_cli.py")
-REQUIRED = (*ROOT_FILES, "bin/skill-manager-backend", "ui/Backend.qml", "marketplace/submission.md",
-            ".github/workflows/check.yml", "bin/skill-manager", "omarchy_skills/qml/Desktop.qml",
-            "omarchy_skills/qml/SkillContent.qml", "omarchy_skills/qml/skill-manager.svg",
-            "packaging/skill-manager.desktop", "packaging/arch/PKGBUILD")
+LEGACY_ASSETS = ("bin/skill-manager", "bin/skill-manager-backend",
+                 "packaging/skill-manager.desktop", "omarchy_skills/qml/skill-manager.svg")
+REQUIRED = (*ROOT_FILES, "bin/sync-agent-skills-backend", "ui/Backend.qml", "marketplace/submission.md",
+            ".github/workflows/check.yml", "bin/sync-agent-skills", "omarchy_skills/qml/Desktop.qml",
+            "omarchy_skills/qml/SkillContent.qml", "omarchy_skills/qml/sync-agent-skills.svg",
+            "packaging/sync-agent-skills.desktop", "packaging/arch/PKGBUILD")
 
 
 def public_files(root: Path) -> list[Path]:
@@ -51,6 +54,9 @@ def check(root: Path) -> dict:
     for name in FORBIDDEN_CLI:
         if (root / name).exists() or (root / name).is_symlink():
             errors.append(f"GUI-only release contains a removed CLI file: {name}")
+    for name in LEGACY_ASSETS:
+        if (root / name).exists() or (root / name).is_symlink():
+            errors.append(f"Release contains a duplicate legacy asset: {name}")
     for name in REQUIRED:
         if not (root / name).is_file() or (root / name).is_symlink():
             errors.append(f"Missing or symlinked required file: {name}")
@@ -61,6 +67,15 @@ def check(root: Path) -> dict:
         version = re.search(r'__version__\s*=\s*"([^"]+)"', (root / "omarchy_skills/__init__.py").read_text()).group(1)
         if manifest.get("schemaVersion") != 1 or manifest.get("id") != "firstpick.skill-manager":
             errors.append("Unexpected plugin schema or identity")
+        if manifest.get("name") != "SyncAgentSkills" or package["project"].get("name") != "sync-agent-skills":
+            errors.append("Unexpected public application or distribution name")
+        desktop = configparser.ConfigParser(interpolation=None)
+        desktop.read(root / "packaging/sync-agent-skills.desktop")
+        if not desktop.has_section("Desktop Entry") or any(
+            desktop["Desktop Entry"].get(key) != value for key, value in
+            {"Name": "SyncAgentSkills", "Exec": "sync-agent-skills", "Icon": "sync-agent-skills", "Type": "Application"}.items()
+        ):
+            errors.append("Desktop application identity is inconsistent")
         for field in ("name", "author", "description", "version"):
             if not isinstance(manifest.get(field), str) or not manifest[field].strip():
                 errors.append(f"Invalid manifest field: {field}")
@@ -70,8 +85,8 @@ def check(root: Path) -> dict:
             errors.append("Manifest, package and backend versions differ")
         if package["project"].get("scripts"):
             errors.append("GUI-only distribution must not publish Python console entrypoints")
-        if package["project"].get("gui-scripts") != {"skill-manager": "omarchy_skills.desktop:main"}:
-            errors.append("Only the skill-manager desktop GUI entrypoint is allowed")
+        if package["project"].get("gui-scripts") != {"sync-agent-skills": "omarchy_skills.desktop:main"}:
+            errors.append("Only the sync-agent-skills desktop GUI entrypoint is allowed")
         if manifest.get("kinds") != ["panel"] or manifest.get("entryPoints") != {"panel": "SkillManager.qml"}:
             errors.append("The manifest must declare the tested native panel")
         if "MIT License" not in (root / "LICENSE").read_text():
@@ -113,7 +128,7 @@ def check(root: Path) -> dict:
                         errors.append(f"Link does not ship: {relative} -> {link}")
         warnings.append("Public GitHub repository, owner attestations, exact-commit marketplace scan and maintainer approval are separate publication gates.")
         return {"status": "PASS" if not errors else "FAIL", "version": version, "files": len(files), "errors": errors, "notes": warnings}
-    except (OSError, ValueError, KeyError, AttributeError, SyntaxError) as exc:
+    except (OSError, ValueError, KeyError, AttributeError, SyntaxError, configparser.Error) as exc:
         errors.append(str(exc))
         return {"status": "FAIL", "errors": errors, "notes": warnings}
 
@@ -122,7 +137,7 @@ def build(root: Path, output: Path) -> dict:
     result = check(root)
     if result["errors"]:
         raise ValueError("Release validation failed: " + "; ".join(result["errors"]))
-    name = "firstpick.skill-manager-" + result["version"]
+    name = "sync-agent-skills-" + result["version"]
     stage = output / name
     archive = output / (name + ".tar.gz")
     if stage.exists() or archive.exists():

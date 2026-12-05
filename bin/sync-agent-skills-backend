@@ -9,7 +9,7 @@ try:
     from omarchy_skills.gui import main
 except ModuleNotFoundError as exc:
     if exc.name == "yaml":
-        print("Skill Manager requires the python-yaml package. See README.md; nothing was installed automatically.", file=sys.stderr)
+        print("SyncAgentSkills requires the python-yaml package. See README.md; nothing was installed automatically.", file=sys.stderr)
         raise SystemExit(1)
     raise
 

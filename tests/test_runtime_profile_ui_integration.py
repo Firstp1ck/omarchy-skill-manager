@@ -64,7 +64,7 @@ class RuntimeProfileRealUITests(unittest.TestCase):
         self.backends, self.engines, self.diagnostics = [], [], []
 
     def window(self, command=None):
-        command = command or [sys.executable, str(Path(__file__).resolve().parents[1] / "bin/skill-manager-backend")]
+        command = command or [sys.executable, str(Path(__file__).resolve().parents[1] / "bin/sync-agent-skills-backend")]
         backend = DesktopBackend(command=command)
         environment = backend._process.processEnvironment()
         for key, value in {"HOME": str(self.ctx.home), "XDG_CONFIG_HOME": str(self.ctx.config),

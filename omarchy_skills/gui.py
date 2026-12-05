@@ -324,7 +324,7 @@ def serve(bridge: Bridge, stream=None, output=None):
 
 def main():
     import argparse
-    parser = argparse.ArgumentParser(description="Private stdio backend for the Skill Manager panel")
+    parser = argparse.ArgumentParser(description="Private stdio backend for the SyncAgentSkills panel")
     parser.add_argument("--demo", action="store_true", help="use isolated sample skills and temporary storage")
     args = parser.parse_args()
     bridge = Bridge(demo=args.demo)

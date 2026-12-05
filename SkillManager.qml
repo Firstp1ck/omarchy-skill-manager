@@ -39,7 +39,7 @@ Item {
     }
     Host.Backend {
         id: hostBackend
-        executable: decodeURIComponent(Qt.resolvedUrl("bin/skill-manager-backend").toString().replace(/^file:\/\//, ""))
+        executable: decodeURIComponent(Qt.resolvedUrl("bin/sync-agent-skills-backend").toString().replace(/^file:\/\//, ""))
         demo: content.demo
     }
     PanelWindow {

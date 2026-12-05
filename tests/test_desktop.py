@@ -102,6 +102,7 @@ class DesktopTests(unittest.TestCase):
         engine.load(QUrl.fromLocalFile(str(qml_directory() / "Desktop.qml")))
         self.assertTrue(engine.rootObjects())
         window = engine.rootObjects()[0]
+        self.assertEqual(window.title(), "SyncAgentSkills")
         content = window.findChild(QObject, "skillContent")
         self.wait(lambda: not backend.busy and json.loads(content.captureState(""))["skills"] == 5)
         return window, content, backend

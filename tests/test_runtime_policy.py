@@ -143,7 +143,7 @@ class RuntimePolicyTests(CatalogSandbox):
 
     def test_real_private_process_stdio_cancel_apply_and_relaunch(self):
         environment = {**os.environ, "HOME": str(self.home), "XDG_CONFIG_HOME": str(self.ctx.config), "XDG_DATA_HOME": str(self.ctx.data)}
-        command = [sys.executable, str(Path(__file__).resolve().parents[1] / "bin/skill-manager-backend")]
+        command = [sys.executable, str(Path(__file__).resolve().parents[1] / "bin/sync-agent-skills-backend")]
         with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                               text=True, env=environment) as process:
             def send(request):

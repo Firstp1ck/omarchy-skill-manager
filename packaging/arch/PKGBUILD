@@ -1,25 +1,27 @@
 # Build a local package from a reviewed source bundle; no source download.
-pkgname=skill-manager
+pkgname=sync-agent-skills
 pkgver=0.5.3
 pkgrel=1
 pkgdesc='Desktop GUI for sharing unchanged Agent Skills and supported native settings'
 arch=('any')
-url='https://github.com/Firstp1ck/omarchy-skill-manager'
+url='https://github.com/Firstp1ck/sync-agent-skills'
 license=('MIT')
+provides=('skill-manager' 'omarchy-skill-manager')
+conflicts=('skill-manager' 'omarchy-skill-manager')
 depends=('python>=3.11' 'python-yaml' 'pyside6' 'qt6-declarative' 'qt6-svg' 'qt6-wayland')
 optdepends=('nodejs: optional Pi/OMP saved-profile helper; supported pi-utils installation also required')
 makedepends=('python-build' 'python-installer' 'python-setuptools' 'python-wheel')
 # Run scripts/release.py --build first; place its tarball beside this recipe.
-source=("firstpick.skill-manager-${pkgver}.tar.gz")
+source=("sync-agent-skills-${pkgver}.tar.gz")
 sha256sums=('SKIP')
 
 build() {
-    cd "firstpick.skill-manager-${pkgver}"
+    cd "sync-agent-skills-${pkgver}"
     python -m build --wheel --no-isolation
 }
 
 check() (
-    cd "firstpick.skill-manager-${pkgver}"
+    cd "sync-agent-skills-${pkgver}"
     # The helper rejects shared writable ancestors, including /tmp.
     test_tmp=$(mktemp -d "$PWD/.check-tmp.XXXXXX")
     trap 'rm -rf -- "$test_tmp"' EXIT
@@ -29,7 +31,7 @@ check() (
 )
 
 package() {
-    cd "firstpick.skill-manager-${pkgver}"
+    cd "sync-agent-skills-${pkgver}"
     python -m installer --destdir="$pkgdir" dist/*.whl
     install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
 }

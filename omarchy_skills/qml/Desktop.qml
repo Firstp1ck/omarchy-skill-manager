@@ -8,7 +8,7 @@ Controls.ApplicationWindow {
     height: 760
     minimumWidth: 760
     minimumHeight: 640
-    title: "Skill Manager"
+    title: "SyncAgentSkills"
     visible: true
     color: hostTheme.background
     property bool readyToClose: false

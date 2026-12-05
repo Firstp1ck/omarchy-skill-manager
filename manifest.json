@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "firstpick.skill-manager",
-  "name": "Skill Manager",
+  "name": "SyncAgentSkills",
   "version": "0.5.3",
   "author": "Firstpick",
   "license": "MIT",

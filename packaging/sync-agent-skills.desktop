@@ -1,9 +1,9 @@
 [Desktop Entry]
 Type=Application
-Name=Skill Manager
+Name=SyncAgentSkills
 Comment=Review and share unchanged local Agent Skills
-Exec=skill-manager
-Icon=skill-manager
+Exec=sync-agent-skills
+Icon=sync-agent-skills
 Terminal=false
 Categories=Development;
 Keywords=AI;Agent;Skills;

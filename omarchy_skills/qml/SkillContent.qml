@@ -601,7 +601,7 @@ Item {
                 RowLayout {
                     Layout.fillWidth: true
                     ColumnLayout {
-                        Label { theme: root.theme; text: "Skill Manager"; font.pixelSize: root.theme.space(25); font.bold: true }
+                        Label { theme: root.theme; text: "SyncAgentSkills"; font.pixelSize: root.theme.space(25); font.bold: true }
                         Label { theme: root.theme; text: root.hostLabel + (root.demo ? "  /  SAMPLE DATA" : ""); color: root.theme.accent; font.pixelSize: root.theme.font.caption }
                     }
                     Item { Layout.fillWidth: true }
