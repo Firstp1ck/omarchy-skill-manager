@@ -18,11 +18,15 @@ build() {
     python -m build --wheel --no-isolation
 }
 
-check() {
+check() (
     cd "firstpick.skill-manager-${pkgver}"
+    # The helper rejects shared writable ancestors, including /tmp.
+    test_tmp=$(mktemp -d "$PWD/.check-tmp.XXXXXX")
+    trap 'rm -rf -- "$test_tmp"' EXIT
+    export TMPDIR="$test_tmp"
     QT_QPA_PLATFORM=offscreen python -m unittest discover -s tests -q
     python scripts/release.py
-}
+)
 
 package() {
     cd "firstpick.skill-manager-${pkgver}"

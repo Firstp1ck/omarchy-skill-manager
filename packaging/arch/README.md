@@ -10,7 +10,7 @@ Optional Pi/OMP saved-profile integration requires Node and an independently qua
 4. In that directory, run `sha256sum --check firstpick.skill-manager-0.5.3.tar.gz.sha256`, then `makepkg --cleanbuild`. Dependencies must already be installed. This builds and tests a local package without installing it.
 5. Review and install the resulting package yourself, then open **Skill Manager** from the application menu or run `skill-manager`.
 
-The recipe uses `SKIP` for makepkg's checksum field because the archive is generated locally from the reviewed tree. Verify the source builder's checksum before building. A published package must replace this with the exact reviewed release SHA-256; this recipe is not a published repository package.
+The recipe uses `SKIP` for makepkg's checksum field because the archive is generated locally from the reviewed tree. Verify the source builder's checksum before building. A published package must replace this with the exact reviewed release SHA-256; this recipe is not a published repository package. Checks use a private temporary directory beneath the build tree because the runtime helper refuses shared writable ancestors such as `/tmp`.
 
 `skill-manager --demo` uses temporary sample skills and storage. The ordinary window does not use layer-shell. Real X11 and Wayland desktop acceptance is still required before advertising desktop support as verified. Building the package and offscreen rendering cannot establish window-manager integration.
 
