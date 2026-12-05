@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 import json
+import traceback
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -308,6 +309,34 @@ class OmpSettingsTests(unittest.TestCase):
             self.edit(private_text)
         self.assertNotIn("fixture-private-value", str(raised.exception))
         self.assertNotIn("privateToken", str(raised.exception))
+
+    def test_decoded_surrogates_refused_in_all_scalar_keys_and_values(self):
+        cases = ['other: "\\uD800"\nskills: {}\n',
+                 'other: "\\uDC00"\nskills: {}\n',
+                 'other: ["\\ud83d\\ude00"]\nskills: {}\n',
+                 'other: {"😀": 1, "\\ud83d\\ude00": 2}\nskills: {}\n',
+                 '"\\uD800": ordinary\nskills: {}\n']
+        for text in cases:
+            for enabled in (False, True):
+                with self.subTest(text=text, enabled=enabled):
+                    self.assertRefused(text, "unsupported-format", enabled=enabled)
+        text = 'other: {"😀": "normal Unicode"}\nskills: {}\n'
+        off = self.edit(text, "😀")
+        self.assertEqual(yaml.safe_load(off.text)["other"], {"😀": "normal Unicode"})
+        on = self.edit(off.text, "😀", enabled=True, records=off.records)
+        self.assertEqual(yaml.safe_load(on.text)["skills"]["ignoredSkills"], [])
+
+    def test_formatted_parser_tracebacks_suppress_configuration_context(self):
+        private_text = 'privateToken: [fixture-private-value\nskills: {ignoredSkills: []}\n'
+        try:
+            self.edit(private_text)
+        except NativeSettingsError as error:
+            rendered = "".join(traceback.format_exception(error))
+            self.assertNotIn("fixture-private-value", rendered)
+            self.assertNotIn("privateToken", rendered)
+            self.assertTrue(error.__suppress_context__)
+        else:
+            self.fail("Malformed settings must refuse")
 
     def test_structure_and_string_bounds(self):
         for original in ('root: ' + '[' * 70 + '0' + ']' * 70,

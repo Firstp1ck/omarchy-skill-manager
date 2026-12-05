@@ -19,7 +19,7 @@ from yaml.tokens import (
     FlowEntryToken, TagToken,
 )
 
-from .native_settings import MAX_ENTRIES, _fail, _string
+from .native_settings import MAX_ENTRIES, NativeSettingsError, _fail, _string
 
 _TAG = "tag:yaml.org,2002:"
 _MAX_NODES = 32768
@@ -43,6 +43,8 @@ class _Document:
 def _scalar(node):
     tag, value = node.tag.removeprefix(_TAG), node.value
     if tag == "str":
+        if any(0xD800 <= ord(character) <= 0xDFFF for character in value):
+            _fail("unsupported-format", "Escaped YAML surrogate code units are unsupported; use literal Unicode")
         # PyYAML 1.1 and Bun's YAML reader disagree on implicit numerics. Quoted
         # strings and block strings retain their explicit string interpretation.
         if node.style is None and re.match(r"^[+-]?(?:[0-9]|\.[0-9])", value):
@@ -131,7 +133,7 @@ def _parse(text):
             loader.dispose()
     except yaml.YAMLError as exc:
         # Parser diagnostics include source lines, which may contain credentials.
-        _fail("unsupported-format", f"Cannot parse OMP YAML ({type(exc).__name__})")
+        raise NativeSettingsError("unsupported-format", f"Cannot parse OMP YAML ({type(exc).__name__})") from None
     _, skills = _node_map(root, "skills")
     if skills is not None and not isinstance(skills, MappingNode):
         _fail("unsupported-shape", "OMP skills must be a YAML mapping")
