@@ -1,0 +1,18 @@
+{
+  "revision": 1,
+  "extension": "0.3.1",
+  "utility": "0.3.3",
+  "cases": [
+    {"client": "pi", "mode": "tui", "status": "candidate"},
+    {"client": "pi", "mode": "rpc", "status": "unsupported"},
+    {"client": "pi", "mode": "print", "status": "unsupported"},
+    {"client": "pi", "mode": "json", "status": "unsupported"},
+    {"client": "omp", "mode": "tui", "status": "candidate"},
+    {"client": "omp", "mode": "rpc", "status": "unsupported"},
+    {"client": "omp", "mode": "acp", "status": "unsupported"},
+    {"client": "omp", "mode": "print", "status": "unsupported"},
+    {"client": "omp", "mode": "json", "status": "unsupported"},
+    {"client": "t3", "execution_client": "pi", "mode": "rpc", "status": "candidate"},
+    {"client": "t3", "execution_client": "omp", "mode": "acp", "status": "unsupported"}
+  ]
+}

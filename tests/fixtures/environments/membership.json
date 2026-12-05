@@ -1,0 +1,11 @@
+{
+  "revision": 1,
+  "cases": [
+    {"name": "empty host", "directories": [], "binaries": [], "configured": [], "available": []},
+    {"name": "shared roots alone", "directories": [".agents/skills", ".gemini/config/skills"], "binaries": [], "configured": [], "available": []},
+    {"name": "installed without skills", "directories": [], "binaries": ["pi", "omp", "codex", "gemini", "claude", "cursor", "opencode", "agy"], "configured": ["antigravity-cli", "claude", "codex", "cursor", "gemini", "omp", "opencode", "pi"], "available": ["antigravity-cli", "claude", "codex", "cursor", "gemini", "omp", "opencode", "pi"]},
+    {"name": "retained native directories", "directories": [".pi/agent", ".omp/agent", ".codex", ".cursor/skills", ".config/opencode", ".claude/skills", ".gemini/skills"], "binaries": [], "configured": ["claude", "codex", "cursor", "gemini", "omp", "opencode", "pi"], "available": []},
+    {"name": "CLI legacy root does not instantiate app or IDE", "directories": [".gemini/antigravity-cli/skills"], "binaries": [], "configured": ["antigravity-cli"], "available": []},
+    {"name": "IDE legacy root does not instantiate other products", "directories": [".gemini/antigravity/skills"], "binaries": [], "configured": ["antigravity-ide"], "available": []}
+  ]
+}
