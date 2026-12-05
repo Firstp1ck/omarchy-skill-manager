@@ -1,7 +1,8 @@
 """Private saved-default field edits; callers must own a journaled transaction.
 
 This module grants no runtime capability. The installed Pi utility owns locking,
-normalization and atomic replacement. There is deliberately no GUI/backend hook.
+normalization and atomic replacement. Application qualification and retained
+approval tokens live in runtime_policy and gui, outside this private bridge.
 """
 from __future__ import annotations
 

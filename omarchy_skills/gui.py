@@ -11,7 +11,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import activation, catalog, environments, maintenance, manager, native_qualification, policy
+from . import activation, catalog, environments, maintenance, manager, native_qualification, policy, runtime_policy, runtime_transactions
 from .common import Context, SkillError, TOOLS, clean
 from .skills import inspect_source, validate
 from .storage import apply, apply_reconciliation, recover, recovery_plan, recovery_status
@@ -109,7 +109,11 @@ class Bridge:
             if self.clock() - pending["created"] > PLAN_TTL:
                 raise SkillError("Preview expired; preview the operation again")
             plan = pending["plan"]
-            if pending.get("maintenance"):
+            if pending.get("runtime"):
+                result = runtime_transactions.apply(plan, pending["trusted_bridge"])
+            elif pending.get("runtime_recovery"):
+                result = runtime_transactions.recovery_apply(plan, pending["trusted_bridge"])
+            elif pending.get("maintenance"):
                 result = apply_reconciliation(plan)
             else:
                 result = recover(plan.ctx, plan) if pending["recover"] else apply(plan)
@@ -135,9 +139,15 @@ class Bridge:
                         "recovery": status, "environments": None, "configuredLocal": [],
                         "environmentFingerprint": None, "bindings": [], "deployments": []}
             data["maintenance"] = maintenance.availability(ctx)
+            data["runtimeProfiles"] = runtime_policy.availability(ctx, data, demo=self.demo)
             return {**data, "home": str(ctx.home), "scope": ctx.scope,
                     "project": str(ctx.project) if ctx.project else "", "demo": self.demo,
                     "targets": {tool: str(ctx.target(tool)) for tool in TOOLS}}
+        if action == "inspect-runtime-profile":
+            allowed = {"id", "action", "project", "environmentIds", "profile"}
+            if set(request) - allowed:
+                raise runtime_policy.ProfileBlocked("Runtime inspection does not accept supplied paths, versions or runtime flags")
+            return {"runtimeProfile": runtime_policy.inspect(ctx, request.get("environmentIds"), request.get("profile"), demo=self.demo), "demo": self.demo}
         if action == "inspect-native":
             raw_instances = request.get("instances", [])
             if not isinstance(raw_instances, list) or len(raw_instances) > 128:
@@ -184,6 +194,15 @@ class Bridge:
         if action != "preview":
             raise SkillError("Unknown action")
         operation = text(request.get("operation"), "operation", limit=40)
+        if operation in ("runtime-profile", "runtime-recovery"):
+            recovery = operation == "runtime-recovery"
+            retained, trusted = (runtime_policy.recovery(ctx, request, demo=self.demo) if recovery
+                                 else runtime_policy.prepare(ctx, request, demo=self.demo))
+            token = secrets.token_urlsafe(32)
+            self.pending = {"token": token, "created": self.clock(), "plan": retained,
+                            "trusted_bridge": trusted, "runtime": not recovery, "runtime_recovery": recovery}
+            preview = runtime_policy.recovery_metadata(retained) if recovery else retained.preview()
+            return {"preview": preview, "token": token, "expiresIn": PLAN_TTL, "demo": self.demo}
         if operation == "native-activation":
             if any(key in request for key in ("version", "versionContract", "qualification", "runtime", "all", "only", "names", "tools", "alias")):
                 raise SkillError("Native qualification is private backend evidence; use explicit source/environment cells and selection")
@@ -298,6 +317,8 @@ def serve(bridge: Bridge, stream=None, output=None):
             reply = {"id": request_id if type(request_id) is int else None, "error": clean(exc)[:4096]}
             if isinstance(exc, activation.ActivationBlocked):
                 reply["nativeActivation"] = exc.details
+            if isinstance(exc, runtime_policy.ProfileBlocked):
+                reply["runtimeProfile"] = exc.details
         print(json.dumps(reply, ensure_ascii=True, separators=(",", ":")), file=output, flush=True)
 
 
