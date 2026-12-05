@@ -15,6 +15,15 @@ const canonical = (v) => JSON.stringify(v, (_, x) => object(x)
 const hash = (v) => createHash('sha256').update(canonical(v)).digest('hex');
 const equal = (a, b) => canonical(a) === canonical(b);
 
+function decimal(token) {
+  if (token.length > 128) fail('invalid-settings');
+  const [, sign, whole, fraction = '', exponent = '0'] = token.match(/^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/);
+  const digits = (whole + fraction).replace(/^0+/, '');
+  if (!digits) return '0';
+  const trimmed = digits.replace(/0+$/, '');
+  return sign + trimmed + 'e' + (BigInt(exponent) - BigInt(fraction.length) + BigInt(digits.length - trimmed.length));
+}
+
 // JSON.parse alone silently accepts duplicate object keys. Validate the token
 // structure first so normalization cannot hide ambiguous profile metadata.
 function parse(text) {
@@ -46,7 +55,9 @@ function parse(text) {
     }
     if (t === undefined || /^[}\],:]$/.test(t)) fail('invalid-settings');
     const parsed = JSON.parse(t);
-    if (typeof parsed === 'number' && !Number.isFinite(parsed)) fail('invalid-settings');
+    if (typeof parsed === 'number' && (!Number.isFinite(parsed)
+        || (Number.isInteger(parsed) && !Number.isSafeInteger(parsed))
+        || decimal(t) !== decimal(JSON.stringify(parsed)))) fail('invalid-settings');
   }
   try {
     value();
@@ -180,6 +191,13 @@ function candidate(defaults, p, value, utility) {
   if (p.scope === 'global') return { ...defaults, skills: { ...defaults.skills, enabledSkills: value } };
   return { ...defaults, modelProfiles: utility.setExactModelProfile(defaults, p.provider, p.model_id, 'skills', value) };
 }
+function checkProjectedStore(state, next, utility) {
+  // Match the pinned utility's document and formatting before its only writer
+  // runs, so every permitted save remains readable for inspection/recovery.
+  const projected = { ...state.raw, version: Math.max(8, state.raw.version ?? 0),
+    resourceDefaults: utility.normalizeResourceDefaults(next) };
+  if (Buffer.byteLength(JSON.stringify(projected, null, 2) + '\n') > LIMIT) fail('projected-store-limit');
+}
 function assertRemovalSafe(defaults, p, next) {
   if (p.scope !== 'model') return;
   const previous = defaults.modelProfiles.find(x => x.provider === p.provider && x.modelId === p.model_id);
@@ -219,6 +237,8 @@ async function main(request) {
     assertRemovalSafe(state.normalized, p, next);
     const before = state.observation.field;
     const after = field(next, p);
+    if (!equal(after.value, desired) || (desired !== null && (!after.profile_present || !after.present))) fail('unrepresentable-selection');
+    if (!equal(before, after)) checkProjectedStore(state, next, utility);
     const prerequisites = [];
     if (!state.observation.route.exists) prerequisites.push('existing-store-required');
     if (p.scope === 'global' && !before.present) prerequisites.push('canonical-global-field-required');
@@ -239,6 +259,7 @@ async function main(request) {
   if ((p.scope === 'global' && !m.before.present)
       || (p.scope === 'model' && m.before.profile_present && !m.before.present)) fail('unrepresentable-restoration');
   names(desired.value, utility);
+  if (!state.observation.route.exists) fail('existing-store-required');
   let changed = false;
   const lockRoute = await route(`${request.store}.lock`, true, true);
   if (lockRoute.exists) {
@@ -257,6 +278,7 @@ async function main(request) {
   // validity and the selected fields while its callback holds the shared lock.
   await utility.updateResourceDefaults(async current => {
     const locked = await snapshot(request.store, p, utility);
+    if (!locked.observation.route.exists) fail('existing-store-required');
     if (!equal(locked.observation.route.parents, m.parents)) fail('store-route-drift');
     if (!equal(locked.observation.field, expected)) fail('field-drift');
     if (!equal(locked.normalized, current)) fail('store-read-drift');
@@ -267,6 +289,7 @@ async function main(request) {
     const next = candidate(current, p, desired.value, utility);
     assertRemovalSafe(current, p, next);
     if (!equal(field(next, p), desired)) fail('unrepresentable-restoration');
+    checkProjectedStore(locked, next, utility);
     writing = true;
     changed = true;
     return next;

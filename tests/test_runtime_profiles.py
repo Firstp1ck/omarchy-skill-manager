@@ -376,6 +376,94 @@ await u.updateResourceDefaults(async current => {
                     target.unlink()
         self.assertEqual(self.store.read_bytes(), before)
 
+    def test_pretty_print_expansion_refuses_before_prepare_or_locked_save(self):
+        raw = defaults()
+        raw["unrelated"] = [0] * 40000
+        self.store.write_text(json.dumps(raw, separators=(",", ":")))
+        before = self.store.read_bytes()
+        self.rejected("projected-store-limit", self.prepare, ["wanted"], allow_name_removal=True)
+        self.assertEqual(self.store.read_bytes(), before)
+        self.write(defaults())
+        mutation = self.prepare(["wanted"], allow_name_removal=True)
+        self.store.write_bytes(before)
+        self.rejected("projected-store-limit", self.bridge.apply, mutation)
+        self.assertEqual(self.store.read_bytes(), before)
+
+    def test_model_profile_capacity_refuses_new_selection_but_allows_existing(self):
+        raw = defaults()
+        raw["resourceDefaults"]["modelProfiles"] = [
+            {"provider": "p", "modelId": str(i), "tools": {"enabledTools": None},
+             "skills": {"enabledSkills": []}} for i in range(512)]
+        self.store.write_text(json.dumps(raw, separators=(",", ":")))
+        before = self.store.read_bytes()
+        self.rejected("unrepresentable-selection", self.prepare, ["wanted"], Profile("model", "p", "new"))
+        self.assertEqual(self.store.read_bytes(), before)
+        mutation = self.prepare(["wanted"], Profile("model", "p", "511"))
+        self.assertEqual(self.bridge.apply(mutation)["outcome"], "saved-default")
+        self.assertEqual(self.bridge.inspect(self.store, mutation.profile).field.value, ("wanted",))
+        self.bridge.compensate(mutation)
+        self.assertEqual(self.raw(), raw)
+
+        self.write(defaults())
+        mutation = self.prepare(["wanted"], Profile("model", "p", "new"))
+        self.store.write_text(json.dumps(raw, separators=(",", ":")))
+        before = self.store.read_bytes()
+        self.rejected("unrepresentable-restoration", self.bridge.apply, mutation)
+        self.assertEqual(self.store.read_bytes(), before)
+
+    def test_deleted_sparse_store_is_not_reprovisioned(self):
+        self.write({})
+        mutation = self.prepare(["wanted"], Profile("model", "p", "new"))
+        self.assertFalse(mutation.prerequisites)
+        self.store.unlink()
+        self.rejected("existing-store-required", self.bridge.apply, mutation)
+        self.assertFalse(self.store.exists())
+
+    def test_queued_writer_rechecks_store_existence_size_and_numbers(self):
+        for change, reason in (("deleted", "existing-store-required"),
+                               ("expanded", "projected-store-limit"),
+                               ("integer", "invalid-settings")):
+            with self.subTest(change=change):
+                self.write({} if change == "deleted" else defaults())
+                profile = Profile("model", "p", "new") if change == "deleted" else Profile("global")
+                mutation = self.prepare(["wanted"], profile, allow_name_removal=True)
+                (self.base / "ready").unlink(missing_ok=True)
+                holder = self.holder(delay=500)
+                with ThreadPoolExecutor(1) as executor:
+                    future = executor.submit(self.bridge.apply, mutation)
+                    deadline = time.monotonic() + 2
+                    lock = Path(str(self.store) + ".lock")
+                    while len(list(lock.glob("*.json"))) < 2 and time.monotonic() < deadline:
+                        time.sleep(0.01)
+                    self.assertGreaterEqual(len(list(lock.glob("*.json"))), 2)
+                    if change == "deleted":
+                        self.store.unlink()
+                    else:
+                        raw = defaults()
+                        raw["unrelated"] = [0] * 40000 if change == "expanded" else 9007199254740993
+                        self.store.write_text(json.dumps(raw, separators=(",", ":")))
+                    before = self.store.read_bytes() if self.store.exists() else None
+                    self.rejected(reason, future.result, timeout=4)
+                self.finish_holder(holder)
+                self.assertEqual(self.store.read_bytes() if self.store.exists() else None, before)
+
+    def test_unrepresentable_numeric_tokens_refuse_without_replacement(self):
+        for token in ("9007199254740993", "9.007199254740993e15", "1e-400", "0.10000000000000001"):
+            with self.subTest(token=token):
+                raw = json.dumps(defaults())[:-1] + ', "unrelated": ' + token + '}'
+                self.store.write_text(raw)
+                self.rejected("invalid-settings", self.prepare, ["wanted"], allow_name_removal=True)
+                self.assertEqual(self.store.read_text(), raw)
+        for number in (42, 1.5, 0.1, 1e-7, 9007199254740991):
+            with self.subTest(number=number):
+                raw = defaults(); raw["unrelated"] = number
+                self.write(raw)
+                mutation = self.prepare(["wanted"], allow_name_removal=True)
+                self.bridge.apply(mutation)
+                self.assertEqual(self.raw()["unrelated"], number)
+                self.bridge.compensate(mutation)
+                self.assertEqual(self.raw(), raw)
+
     def test_lock_symlink_and_special_record_refuse(self):
         mutation = self.prepare([], allow_name_removal=True)
         lock = Path(str(self.store) + ".lock")
