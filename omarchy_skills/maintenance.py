@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import hashlib
 from pathlib import Path
 
 from . import activation, catalog, environments, manager, native_settings, storage
@@ -53,12 +54,17 @@ class MaintenancePlan(storage.Plan):
     def verify_roots(self):
         self.verify_evidence()
 
-    def _verify_registry(self, *, own_parent=None):
+    def _verify_registry(self, *, own_write=None):
         registry = getattr(self, "registry", None)
         if registry is None:
             return
         observed = environments.detect(self.ctx, instances=self.instances, environ=self.environ)
         expected_data, observed_data = registry.as_dict(), observed.as_dict()
+        own_parent = own_write[0].parent if own_write else None
+        if own_write:
+            path, node, identity, links = own_write
+            if storage.entry_identity(path) != identity or snapshot(path, links=links) != node:
+                raise SkillError(f"Entry changed during maintenance write: {path}")
 
         def account(before, after):
             if isinstance(before, dict) and isinstance(after, dict):
@@ -68,6 +74,18 @@ class MaintenancePlan(storage.Plan):
                     # Only this directory's stat metadata changes on our leaf write.
                     # Its child inventory is independently compared below.
                     after["identity"] = before["identity"]
+                if (own_write is not None and node is not None and node["kind"] == "file"
+                        and before.get("kind") == after.get("kind") == "file"
+                        and before.get("physical") == after.get("physical") == str(path)
+                        and before.get("path") == after.get("path")
+                        and before.get("route") == after.get("route")
+                        and tuple(after.get("identity", [])[:2]) == identity
+                        and after.get("digest") in (None, hashlib.sha256(node_bytes(node)).hexdigest())
+                        and before.get("error") is None and after.get("error") is None):
+                    # A verified config reversal legitimately replaces this file.
+                    # Other paths, aliases and derived membership still compare.
+                    after["identity"] = before["identity"]
+                    after["digest"] = before["digest"]
                 for key in before.keys() & after.keys():
                     account(before[key], after[key])
             elif isinstance(before, list) and isinstance(after, list):
@@ -101,7 +119,7 @@ class MaintenancePlan(storage.Plan):
                 raise SkillError(f"Adapter dependency inventory changed: {directory}")
             updated.append((directory, actual))
         self.dependency_guards = updated
-        self._verify_registry(own_parent=path.parent)
+        self._verify_registry(own_write=(path, node, identity, links))
         if path in self.evidence or path == self.ctx.state / "transaction.json":
             self.evidence[path] = (node, identity, links)
         self.guards = [(entry, digest(node) if entry == path else expected, mode)
