@@ -351,9 +351,57 @@ class RuntimePolicyTests(CatalogSandbox):
         with self.assertRaises(policy.ProfileBlocked) as error:
             self.inspect(["pi", "omp"])
         self.assertIn("pi-webui", [row["environmentId"] for row in error.exception.details["consumers"]])
-        self.assertTrue(self.inspect(["pi", "omp", "pi-webui"])["ready"])
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(policy.ProfileBlocked, "consumer/version contract is unsupported"):
+            self.inspect(["pi", "omp", "pi-webui"])
+        with self.assertRaises(policy.ProfileBlocked):
+            self.preview([], environmentIds=["pi", "omp", "pi-webui"])
+        self.assertEqual(snapshot(self.home, links=True), before)
         candidates = self.bridge.handle({"action": "list"})["runtimeProfiles"]["candidates"]
         self.assertIn("pi-webui", [row["environmentId"] for row in candidates])
+
+    def test_native_ignore_files_block_extension_rediscovery_against_installed_pi(self):
+        node = shutil.which("node", path=os.defpath)
+        module = Path(PI_PACKAGE).resolve() / "dist/core/package-manager.js"
+        script = """
+const {DefaultPackageManager} = await import(process.env.TRUSTED_PI_MODULE);
+const settingsManager = {getGlobalSettings: () => ({}), getProjectSettings: () => ({}), isProjectTrusted: () => true};
+const manager = new DefaultPackageManager({cwd: process.env.HOME, agentDir: process.env.HOME+'/.pi/agent', settingsManager, builtinExtensions: []});
+console.log(JSON.stringify((await manager.resolve()).skills));
+"""
+        def admitted():
+            result = subprocess.run([node, "--input-type=module", "-e", script],
+                                    env={"HOME": str(self.home), "PATH": os.defpath, "TMPDIR": str(self.home),
+                                         "TRUSTED_PI_MODULE": module.as_uri()},
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+        self.assertTrue(any(value["path"].endswith("/demo/SKILL.md") for value in admitted()))
+        for folder, pattern in ((self.ctx.pi / "skills", "demo/\n"),
+                                (self.ctx.pi / "skills/demo", "SKILL.md\n")):
+            for filename in (".gitignore", ".ignore", ".fdignore"):
+                ignore = folder / filename
+                ignore.write_text(pattern)
+                with self.subTest(folder=str(folder), filename=filename):
+                    self.assertFalse(any(value["path"].endswith("/demo/SKILL.md") for value in admitted()))
+                    before = snapshot(self.home, links=True)
+                    with self.assertRaisesRegex(policy.ProfileBlocked, "native ignore files"):
+                        self.preview(["demo"])
+                    self.assertIsNone(self.bridge.pending)
+                    self.assertEqual(snapshot(self.home, links=True), before)
+                ignore.unlink()
+        self.apply(self.preview(["demo"]))
+        self.assertIn("demo", self.saved())
+
+    def test_unknown_webui_version_cannot_authorize_shared_profile_save(self):
+        self.write(self.home / ".npm-global/lib/node_modules/@firstpick/pi-package-webui/package.json",
+                   {"name": "@firstpick/pi-package-webui", "version": "999.0.0"})
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(policy.ProfileBlocked, "consumer/version contract is unsupported") as error:
+            self.preview(["demo"], environmentIds=["pi", "pi-webui"])
+        self.assertEqual({row["environmentId"] for row in error.exception.details["consumers"]}, {"pi", "pi-webui"})
+        self.assertIsNone(self.bridge.pending)
+        self.assertEqual(snapshot(self.home, links=True), before)
 
     def test_omp_existing_saved_names_are_opaque_and_new_names_refuse(self):
         self.install("omp")

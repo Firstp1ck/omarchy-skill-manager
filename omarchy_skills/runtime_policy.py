@@ -396,6 +396,11 @@ def _names(plan, data, contexts):
                 if real in seen:
                     return
                 seen.add(real)
+                if path.is_dir():
+                    for filename in (".gitignore", ".ignore", ".fdignore"):
+                        rules = plan.text(path / filename)
+                        if rules and rules.strip():
+                            raise ProfileBlocked("Pi native ignore files require supported admission readback before extension rediscovery can be qualified: " + str(path / filename))
                 if path.is_dir() and (path / "SKILL.md").is_file():
                     entry = path / "SKILL.md"
                 elif path.is_file() and at_root and path.suffix == ".md":
@@ -450,10 +455,10 @@ def _qualify(ctx, ids, selected_profile):
                "crossProjectWarning": "This complete saved whitelist affects all known consumers and future projects, including skills not visible in this catalog. Session branch pins remain unknown."}
     if set(ids) != wanted:
         raise ProfileBlocked("Select exactly all known shared-store consumers: " + ", ".join(sorted(wanted)), details)
+    if "pi-webui" in wanted:
+        raise ProfileBlocked("Pi WebUI shares this store, but its installed consumer/version contract is unsupported; acknowledgement alone cannot qualify a profile save", details)
     contexts = []
     for key in ids:
-        if key == "pi-webui":
-            continue
         environment = next((item for item in plan.registry.configured_local if item.spec.instance_id == key), None)
         if environment is None:
             raise ProfileBlocked(f"{key}: installed configured local environment is unavailable", details)
