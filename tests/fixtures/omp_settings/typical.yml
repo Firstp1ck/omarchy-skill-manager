@@ -1,0 +1,20 @@
+# Representative config.yml using v19.2.1 registered settings and YAML output shapes.
+model: openai/gpt-5.4
+temperature: 0.3
+retry:
+  fallbackChains:
+    slow:
+      - user/slow
+skills:
+  enabled: true
+  enablePiUser: true
+  enableClaudeUser: false
+  customDirectories:
+    - ~/local-skills
+  ignoredSkills:
+    - "external-*" # external deny must survive
+  includeSkills: []
+  manualSkills: ["reference"]
+disabledExtensions:
+  - skill:external
+extensions: []

@@ -22,6 +22,7 @@ FORMATS = {
     "claude": "claude-skill-overrides",
     "pi": "pi-resource-exclusions",
     "gemini": "gemini-disabled-skills",
+    "omp": "omp-ignored-skills",
     "opencode-v1": "opencode-v1-permission",
     "opencode-v2": "opencode-v2-permissions",
 }
@@ -91,8 +92,6 @@ def _contract(contract: VersionContract):
         _fail("unsupported-version", "An explicit version/format contract is required")
     if not isinstance(contract.client, str) or not isinstance(contract.format_id, str):
         _fail("invalid-input", "Client and format identity must be strings")
-    if contract.client == "omp":
-        _fail("unsupported-format", "OMP skills.ignoredSkills needs a lossless YAML writer; PyYAML rewrites comments and style")
     if contract.client not in FORMATS:
         _fail("unsupported-client", "No native editor for this client")
     if contract.format_id != FORMATS[contract.client] or contract.revision != FORMAT_REVISION:
@@ -106,8 +105,8 @@ def _contract(contract: VersionContract):
         _fail("unsupported-version", "OpenCode v2 format requires a v2 release contract")
     if contract.client == "claude" and (version[0] != 2 or version < (2, 1, 260)):
         _fail("unsupported-version", "Claude's inspected alias contract requires 2.1.260 or later in major 2")
-    if contract.client in ("pi", "codex", "gemini"):
-        inspected = {"pi": (1, 8, 0), "codex": (0, 174, 0), "gemini": (0, 71, 1)}
+    if contract.client in ("pi", "codex", "gemini", "omp"):
+        inspected = {"pi": (1, 8, 0), "codex": (0, 174, 0), "gemini": (0, 71, 1), "omp": (19, 2, 1)}
         if version != inspected[contract.client]:
             _fail("unsupported-version", "Release is outside the inspected format fixture contract")
     _string(contract.evidence, "version contract evidence", limit=2048)
@@ -118,7 +117,7 @@ def _selector(client: str, selector: Selector):
         _fail("invalid-selector", "Expected an explicit native selector")
     value = _string(selector.value, "selector")
     allowed = {"codex": {"path", "name"}, "claude": {"name"}, "pi": {"path"},
-               "gemini": {"name"}, "opencode-v1": {"name"}, "opencode-v2": {"id"}}
+               "gemini": {"name"}, "omp": {"name"}, "opencode-v1": {"name"}, "opencode-v2": {"id"}}
     if not isinstance(selector.kind, str) or selector.kind not in allowed[client]:
         _fail("invalid-selector", "Selector kind is not supported; Pi package exclusions and Claude plugin selectors need separate adapters")
     if selector.kind == "path":
@@ -129,6 +128,8 @@ def _selector(client: str, selector: Selector):
             _fail("invalid-selector", "Codex path selectors identify an absolute SKILL.md file")
     elif any(c in value for c in "*?[]\\${}") or value.startswith(("-", "+", "!", "~")):
         _fail("invalid-selector", "Names/IDs must be exact literal selectors")
+    if client == "omp" and (value != value.strip() or any(c in value for c in "()|")):
+        _fail("invalid-selector", "OMP requires an exact literal native name without glob syntax")
 
 
 def _bound(text: str | None):
@@ -150,7 +151,7 @@ def _expected(client: str, selector: Selector):
         return "off"
     if client == "pi":
         return "-" + selector.value
-    if client == "gemini":
+    if client in ("gemini", "omp"):
         return selector.value
     if client == "opencode-v1":
         return "deny"
@@ -448,7 +449,7 @@ def plan_edit(contract: VersionContract, text: str | None, selectors: Iterable[S
             _fail("duplicate-selector", "Duplicate requested selectors are ambiguous")
         identities.add(identity)
     original = text
-    text = text if text is not None else ("" if contract.client == "codex" else "{}\n")
+    text = text if text is not None else ("" if contract.client in ("codex", "omp") else "{}\n")
     impacts, conditions = [], {"verify-effective-version", "verify-identities-and-collisions", "verify-scopes-and-precedence", "verify-runtime-overrides"}
     client = contract.client
     if client in ("codex", "opencode-v1", "opencode-v2"):
@@ -459,10 +460,19 @@ def plan_edit(contract: VersionContract, text: str | None, selectors: Iterable[S
         conditions.update(("non-plugin-skills-only", "resolve-qualified-names-and-aliases"))
     if client == "gemini":
         conditions.add("verify-disabled-list-scope-merging")
+    if client == "omp":
+        from . import omp_settings
+        conditions.update(("resolve-omp-glob-and-collision-impact",
+                           "verify-omp-inherited-filters-and-list-replacement",
+                           "resolve-omp-include-source-and-extension-filters",
+                           "verify-omp-mode-and-adoption"))
     try:
         # Validate even a no-op. Unsupported shapes never become enable successes.
-        _toml_data(text) if client == "codex" else _json_data(text, client)
-        local_policy = _local_policy(text, client)
+        if client == "omp":
+            local_policy = omp_settings.local_policy(text)
+        else:
+            _toml_data(text) if client == "codex" else _json_data(text, client)
+            local_policy = _local_policy(text, client)
         if local_policy.get("agent_overrides_present"):
             conditions.add("resolve-agent-permission-overrides")
         if local_policy.get("legacy_permission_present"):
@@ -473,7 +483,10 @@ def plan_edit(contract: VersionContract, text: str | None, selectors: Iterable[S
             record = next((r for r in owned if r["selector"] == {"kind": selector.kind, "value": selector.value}), None)
             args = (text, profile, selector, enabled, record) if client == "codex" else (text, client, selector, enabled, record)
             before = text
-            text, disposition, present, prior = _toml_edit(*args) if client == "codex" else _json_edit(*args)
+            if client == "omp":
+                text, disposition, present, prior = omp_settings.edit(text, selector, enabled, record)
+            else:
+                text, disposition, present, prior = _toml_edit(*args) if client == "codex" else _json_edit(*args)
             if record:
                 owned.remove(record)
             if not enabled:
