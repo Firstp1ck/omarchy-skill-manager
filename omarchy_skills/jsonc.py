@@ -131,3 +131,54 @@ def set_value(text: str, keys: list[str], value: Any, *, append=False) -> str:
     if isinstance(node.value, (list, dict)) and re.search(r'//|/\*', text[node.start:node.end]):
         raise SkillError("Cannot replace a commented configuration value safely")
     return text[:node.start] + json.dumps(value, ensure_ascii=False) + text[node.end:]
+
+
+def remove_value(text: str, keys: list[str | int]) -> str:
+    """Remove one member/item, preserving surrounding comments and siblings.
+
+    Comments inside the removed value or between a member's key and value make
+    its ownership ambiguous and are refused. Empty parent containers remain.
+    """
+    if not keys:
+        raise SkillError("Cannot remove the JSONC root")
+    parent = parse(text)
+    for key in keys[:-1]:
+        parent = _child(parent, key)
+    key = keys[-1]
+    target = _child(parent, key)
+    children = list(parent.children.values()) if isinstance(parent.value, dict) else parent.children
+    index = list(parent.children).index(key) if isinstance(parent.value, dict) else key
+    start = target.start
+    if isinstance(parent.value, dict):
+        boundary = children[index - 1].end if index else parent.start + 1
+        significant = [m for m in TOKEN.finditer(text, boundary, target.start)
+                       if not m.group().isspace() and not m.group().startswith(("//", "/*"))]
+        # The gap contains an optional sibling comma, the quoted key and colon.
+        significant = [m for m in significant if m.group() != ","]
+        if len(significant) != 2 or significant[-1].group() != ":":
+            raise SkillError("Ambiguous JSONC member")
+        start = significant[0].start()
+    if any(m.group().startswith(("//", "/*")) for m in TOKEN.finditer(text, start, target.end)):
+        raise SkillError("Cannot remove a commented JSONC entry safely")
+    after = children[index + 1].start if index + 1 < len(children) else parent.end - 1
+    commas = [m for m in TOKEN.finditer(text, target.end, after) if m.group() == ","]
+    spans = [(start, target.end)]
+    if commas:
+        spans.append((commas[0].start(), commas[0].end()))
+    elif index:
+        commas = [m for m in TOKEN.finditer(text, children[index - 1].end, start) if m.group() == ","]
+        if len(commas) != 1:
+            raise SkillError("Ambiguous JSONC separator")
+        spans.append((commas[0].start(), commas[0].end()))
+    for first, last in sorted(spans, reverse=True):
+        text = text[:first] + text[last:]
+    parse(text)
+    return text
+
+
+def _child(node: Node, key: str | int) -> Node:
+    if isinstance(node.value, dict) and isinstance(key, str) and key in node.children:
+        return node.children[key]
+    if isinstance(node.value, list) and type(key) is int and 0 <= key < len(node.children):
+        return node.children[key]
+    raise SkillError("JSONC entry does not exist or has the wrong container type")

@@ -1,0 +1,5 @@
+{
+  // user comment
+  "theme": "keep-external",
+  "permission": {"skill": {"admin-denied": "deny"}},
+}

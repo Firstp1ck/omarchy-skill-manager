@@ -1,0 +1,9 @@
+{
+  // user comment
+  "theme": "keep-external",
+  "permissions": [
+    {"action": "skill", "resource": "admin-denied", "effect": "deny"},
+    // retain rule order
+    {"action": "shell", "resource": "git push *", "effect": "ask"},
+  ],
+}

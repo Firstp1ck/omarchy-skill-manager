@@ -1,0 +1,5 @@
+{
+  // user comment
+  "theme": "keep-external",
+  "skills": {"disabled": ["admin-denied", /* list comment */]},
+}

@@ -1,0 +1,5 @@
+# user comment
+theme = "keep-external"
+[[skills.config]]
+name = "admin-denied"
+enabled = false
