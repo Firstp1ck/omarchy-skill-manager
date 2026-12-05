@@ -600,8 +600,9 @@ def _layout(ctx: Context, spec: InstanceSpec, env: Mapping[str, str]):
             root(base / "config/skills", kind=RootKind.SHARED)
             if client is Client.ANTIGRAVITY_CLI:
                 root(base / "antigravity-cli/skills", kind=RootKind.LEGACY, destination=False)
-                root(base / "skills", kind=RootKind.SHARED, destination=False,
-                     basis="Antigravity CLI compatibility source, also used by Gemini CLI")
+                if spec.client is not Client.T3:
+                    root(base / "skills", kind=RootKind.SHARED, destination=False,
+                         basis="Antigravity CLI compatibility source, also used by Gemini CLI")
             if client is Client.ANTIGRAVITY_IDE:
                 root(base / "antigravity/skills", kind=RootKind.LEGACY, destination=False)
         elif client not in _MANUAL_CLIENTS:

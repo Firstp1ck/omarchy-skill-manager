@@ -354,6 +354,16 @@ class EnvironmentTests(unittest.TestCase):
         self.assertEqual(item.spec.client, Client.PI)
         self.assertEqual(item.roots[0].evidence.path, self.ctx.pi / "skills")
 
+    def test_user_t3_antigravity_excludes_standalone_cli_global_root(self):
+        spec = InstanceSpec("t3-agy", Client.T3, execution_client=Client.ANTIGRAVITY_CLI,
+                            provider_instance="agy")
+        result = self.scan(spec)
+        self.assertEqual([root.evidence.path for root in self.item(result, "t3-agy").roots], [
+            self.home / ".gemini/config/skills", self.home / ".gemini/antigravity-cli/skills"])
+        self.assertNotIn("t3-agy", result.readers_for(self.home / ".gemini/skills/example/SKILL.md"))
+        standalone = self.scan(InstanceSpec("standalone-agy", Client.ANTIGRAVITY_CLI))
+        self.assertIn("standalone-agy", standalone.readers_for(self.home / ".gemini/skills/example/SKILL.md"))
+
     def test_t3_antigravity_uses_driver_order_without_global_agents(self):
         project = self.home / "project"
         project.mkdir()
