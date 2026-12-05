@@ -19,7 +19,7 @@ Integration owner: the parent session. Destination branch: `feat/arch-multi-envi
 
 | Wave | Requirements and acceptance cases | State and evidence |
 | --- | --- | --- |
-| 0. Capability registry | Explicit environment identities, detection, roots, scopes, versions/modes and unsupported-operation reasons; AC5, 9–11, 14–17. | Starting. Preserve v1's five mutation IDs until schema migration is implemented; registry presence alone grants no write capability. |
+| 0. Capability registry | Explicit environment identities, detection, roots, scopes, versions/modes and unsupported-operation reasons; AC5, 9–11, 14–17. | Integrated worker `12f3fd5` as `056b091`; 37 focused tests and 208 total tests pass. Fresh Sol review is running. Preserve v1's five mutation IDs until schema migration; registry presence grants no write capability. |
 | 1. Portable desktop | Shared Qt Quick content, injected theme/transport, standalone GUI launcher/resources and Arch packaging; AC1 and existing UI regressions. | Starting independently against the existing private bridge protocol. No schema or activation changes in this wave. |
 | 2. Catalog and recovery | Schema v2, source IDs, physical bindings, read-only v1/pending inventory, migration/reconciliation/downgrade and retirement; AC2, 6–8, 12–13. | Pending registry contract and review. |
 | 3. Selective activation | Native controls, explicit runtime-profile bridge, scopes/collisions/consumer preflight, entry ownership and compensation; AC3–5, 11–17. | Pending catalog/transaction contract. Unsupported combinations must fail without writes. |
@@ -27,7 +27,7 @@ Integration owner: the parent session. Destination branch: `feat/arch-multi-envi
 | 5. Delivery verification | Final local checks, isolated client/desktop evidence, documentation and final Astra/Neon review; AC1–17. | Pending implementation. Missing external APIs and unavailable clients remain explicit evidence gaps, not passing checks. |
 | 6. Account integrations | Supported account/app interfaces or explicit exports; AC10. | Capability-gated. Never invent account sync from local links or edit private client databases. |
 
-Built contract: application behavior is still v0.5.3. No new registry, schema, runtime policy or GUI code has been integrated. All source protection, approval-token, physical-path guard and legacy recovery invariants remain mandatory. This section is updated after each integration and is the handoff summary for later workers.
+Built contract: `omarchy_skills.environments` now provides immutable client/instance/root/runtime observations, configured-local membership, candidate operation explanations and registry snapshot guards. Import `detect`, `InstanceSpec`, `RuntimeObservation` and `guard_snapshot`; use `RegistrySnapshot.configured_local`, `readers_for` and `policy_consumers` as known-consumer evidence, never enforcement proof. All capabilities still deny write authorization. See `docs/environment-contracts.md` for the downstream API. Existing application behavior, schema, mutation IDs, private bridge and UI remain v0.5.3. Source protection, approval-token, physical-path guard and legacy recovery invariants remain mandatory. This section is updated after each integration and is the handoff summary for later workers.
 
 ## What exists today
 
