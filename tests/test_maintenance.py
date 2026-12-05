@@ -373,6 +373,29 @@ class DowngradeTests(MaintenanceSandbox):
         with self.assertRaisesRegex(SkillError, "restrictions changed"):
             maintenance.downgrade(self.ctx)
 
+    def test_newly_detected_borrowed_adapter_reader_invalidates_downgrade(self):
+        self.write(self.ctx.state / "state.json", json_node({"version": 1, "skills": {}, "policies": []}))
+        storage.apply(catalog.migrate(self.ctx))
+        original = self.home / "input/instructions.md"
+        original.parent.mkdir()
+        original.write_bytes((self.source / "SKILL.md").read_bytes())
+        storage.apply(catalog.register(self.ctx, [original], ["cursor"],
+                                      instances=(InstanceSpec("cursor", Client.CURSOR),)))
+        data = catalog.load(self.ctx)
+        source_id = next(iter(data["sources"]))
+        adapter = Path(data["sources"][source_id]["adapter"]["path"])
+        storage.apply(catalog.detach(self.ctx, [source_id], ["cursor"]))
+        plan = maintenance.downgrade(self.ctx)
+        borrowed = self.home / ".gemini/skills/late-reader/SKILL.md"
+        borrowed.parent.mkdir(parents=True)
+        borrowed.symlink_to(adapter / "SKILL.md")
+        state = snapshot(self.ctx.state, links=True)
+        with self.assertRaisesRegex(SkillError, "Environment evidence changed"):
+            storage.apply(plan)
+        self.assertEqual(snapshot(self.ctx.state, links=True), state)
+        self.assertTrue(borrowed.exists())
+        self.assertTrue(adapter.exists())
+
     def test_borrowed_adapter_dependency_refuses_and_immediate_standalone_succeeds(self):
         original = self.migrate(standalone=True)
         storage.apply(maintenance.downgrade(self.ctx))

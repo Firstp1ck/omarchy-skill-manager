@@ -4,7 +4,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from . import catalog, manager, storage
+from . import catalog, environments, manager, storage
 from .common import (Context, SkillError, digest, json_node, node_bytes, snapshot,
                      symlink_node)
 from .skills import inspect_source
@@ -81,6 +81,10 @@ class MaintenancePlan(storage.Plan):
     def verify_evidence(self):
         super().verify_roots()
         self.verify_routes()
+        registry = getattr(self, "registry", None)
+        if registry is not None:
+            environments.guard_snapshot(registry, environments.detect(
+                self.ctx, instances=self.instances, environ=self.environ))
         for path, (node, identity, links) in self.evidence.items():
             if storage.entry_identity(path) != identity or snapshot(path, links=links) != node:
                 raise SkillError(f"Entry changed since preview: {path}")

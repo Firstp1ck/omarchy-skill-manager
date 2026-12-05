@@ -95,12 +95,12 @@ Request `operation: prepare-downgrade`, review its exact removals and metadata r
 
 Downgrade verifies every retained v1 deployment, adapter, library copy and restriction against its saved compatible state and current manager ownership. An equivalent borrowed replacement is never adopted. Linked original definitions and resources must still match their saved fingerprint. Saved policy records must be unchanged, their whole-file backup chains valid, and current settings must match the final recorded hash. Unsupported restrictions, intervening changes, missing saved resources and nonrepresentable state refuse. Detached v1 deployments must be restored explicitly before downgrade; restoring metadata alone is insufficient.
 
-The preview removes unchanged v2-only owned links and eligible adapters, retires v2-only registration metadata, and restores the exact saved v1 catalog bytes and mode. Original sources, borrowed entries and legacy copies are not deleted or converted. Retained resources are checked again during writes and before the transaction commits. Failure uses the existing guarded rollback and pending recovery journal.
+The preview removes unchanged v2-only owned links and eligible adapters, retires v2-only registration metadata, and restores the exact saved v1 catalog bytes and mode. Original sources, borrowed entries and legacy copies are not deleted or converted. Adapter retirement captures configured-reader evidence and rejects changes before writes, including a newly detected client that can borrow the adapter. Retained resources are checked again during writes and before the transaction commits. Failure uses the existing guarded rollback and pending recovery journal.
 
 A v2-only adapter with active links currently requires explicit cleanup first:
 
 1. Detach every managed binding using that adapter.
-2. Have the owner remove any borrowed dependency. Links through adapter children also count once the corrected dependency helper is integrated.
+2. Have the owner remove any borrowed dependency. Links through adapter children also count.
 3. Preview downgrade again. An unchanged adapter without known dependencies can then be removed.
 
 This conservative refusal is intentional for this maintenance unit. Native settings and external runtime writers are not supported here. Future writer transactions require their own reviewed recovery coordinator; unknown journal kinds remain blocked.
