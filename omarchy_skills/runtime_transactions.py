@@ -374,7 +374,7 @@ def _forward_record(plan, mutation):
             "progress": {"external": "not-started", "written": [], "in_flight": None}}
 
 
-def _recovery_budget(ctx, record):
+def _recovery_budget(ctx, record, catalog_node=None):
     """Reserve the nested original, restoration nodes and bounded helper readback.
 
     Recovery embeds the raw forward journal as a base64 node. Its cap therefore
@@ -391,6 +391,25 @@ def _recovery_budget(ctx, record):
     restore = [{"path": change["path"], "before": change["after"], "after": change["before"],
                 "reason": "restore recorded runtime transaction and reconcile ownership",
                 "links": change["path"] != str(ctx.state / "state.json")} for change in original["changes"]]
+    if original["changes"]:
+        from .maintenance import ownership_release_budget
+        state_path = str(ctx.state / "state.json")
+        nodes = [catalog_node if catalog_node is not None else snapshot(ctx.state / "state.json")]
+        for change in original["changes"]:
+            if change["path"] == state_path:
+                nodes.extend((change["before"], change["after"]))
+        budgets = [budget for node in nodes if node is not None
+                   if (budget := ownership_release_budget(ctx, node)) is not None]
+        if budgets:
+            largest = max(budgets, key=lambda node: len(node_bytes(node)))
+            # Preservation may introduce a catalog correction even when the
+            # original operation did not change that file.
+            restore = [change for change in restore if change["path"] != state_path]
+            restore.append({"path": state_path, "before": largest, "after": largest,
+                "reason": "restore recorded runtime transaction and reconcile ownership", "links": False})
+    _require(len(restore) <= MAX_CHANGES, "Runtime recovery path limit requires space for catalog ownership reconciliation")
+    _require(len(node_bytes(json_node(restore))) <= 2 * 1024 * 1024,
+             "Runtime recovery filesystem evidence would exceed the two MiB limit; narrow filesystem changes")
     projected = {"version": 3, "kind": "runtime-reconciliation", "status": "needs-recovery",
         "scope": ctx.scope, "state": str(ctx.state), "original": json_node(original), "changes": restore,
         "dispositions": {change["path"]: "preserve-external" for change in restore},
@@ -403,12 +422,26 @@ def _recovery_budget(ctx, record):
              "Runtime recovery evidence would exceed the four MiB limit; narrow filesystem changes")
 
 
+def _guard_recovery_catalog(plan):
+    if not plan.changes:
+        return
+    path = plan.ctx.state / "state.json"
+    identity = storage.entry_identity(path)
+    node = snapshot(path)
+    _require(storage.entry_identity(path) == identity, "Catalog changed during runtime recovery admission")
+    plan.guards.append((path, digest(node), False))
+    guards = getattr(plan, "entry_guards", [])
+    plan.entry_guards = [*guards, (path, identity)]
+    return node
+
+
 def prepare(plan: storage.Plan, mutation: Mutation) -> RuntimeOperation:
     """Compose an already prepared utility mutation; never replans filesystem work."""
     _require(isinstance(plan, storage.Plan) and isinstance(mutation, Mutation), "Expected a retained Plan and one prepared Mutation")
     retained = validate_mutation(plan.ctx, mutation.as_dict())
     _changes(plan.ctx, [change.record() for change in _ordered(plan.changes, plan.ctx)], Path(retained.details["store"]))
-    _recovery_budget(plan.ctx, _forward_record(plan, retained))
+    catalog_node = _guard_recovery_catalog(plan)
+    _recovery_budget(plan.ctx, _forward_record(plan, retained), catalog_node)
     _require(not storage.recovery_status(plan.ctx)["writes_blocked"], "Resolve pending recovery before preparing runtime changes")
     return RuntimeOperation(plan, retained, _signature(plan, retained))
 

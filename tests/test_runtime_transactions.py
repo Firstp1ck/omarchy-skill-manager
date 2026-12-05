@@ -146,6 +146,73 @@ class RuntimeTransactionTests(unittest.TestCase):
         self.assertEqual(target.read_text(), "external bytes")
         self.assertEqual(self.raw(), defaults())
 
+    def native_budget_plan(self, provenance_count, payload_size):
+        from test_native_activation import NativeSandbox
+        NativeSandbox.install(self, "gemini")
+        storage.apply(catalog.register(self.ctx, [self.source]))
+        source_id = next(iter(catalog.load(self.ctx)["sources"]))
+        storage.apply(activation.activate(self.ctx, [source_id], ["gemini"], "off"))
+        data = catalog.load(self.ctx)
+        data["sources"][source_id]["provenance"].extend(
+            str(self.home / "previous-source-aliases" / ("alias-%04d-" % i + "x" * 40) / "SKILL.md")
+            for i in range(provenance_count))
+        catalog.validate(self.ctx, data)
+        storage.replace(self.ctx.state / "state.json", json_node(data))
+        payload = self.home / "mixed-payload"
+        payload.write_bytes(b"A" * payload_size)
+        config = self.home / ".gemini/settings.json"
+        plan = storage.Plan(self.ctx)
+        plan.add(payload, file_node(b"B" * payload_size), "replace mixed payload")
+        plan.add(config, file_node(b'{"skills":{"disabled":["demo"]},"temporary":true}'), "temporary native file")
+        return plan, payload, config
+
+    def test_mixed_ownership_release_budget_refuses_before_any_write(self):
+        plan, _, _ = self.native_budget_plan(2048, 563200)
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(SkillError, "recovery.*limit"):
+            self.operation(plan=plan)
+        self.assertEqual(snapshot(self.home, links=True), before)
+
+    def test_admitted_mixed_recovery_releases_ownership_within_both_limits(self):
+        plan, payload, config = self.native_budget_plan(256, 300000)
+        self.crash(self.operation(plan=plan), lambda r: r["progress"]["external"] == "saved")
+        target = self.home / "external-native"
+        target.write_text('{"external":true}')
+        config.unlink()
+        config.symlink_to(target)
+        recovery = tx.recovery_preview(self.ctx, self.bridge, field_disposition="restore-before",
+                                       dispositions={str(config): "preserve-external"})
+        self.assertLess(len(tx.node_bytes(json_node(recovery.record))), tx.MAX_JOURNAL)
+        self.assertLess(len(tx.node_bytes(json_node(recovery.record["changes"]))), 2 * 1024 * 1024)
+        tx.recovery_apply(recovery, self.bridge)
+        self.assertEqual(payload.read_bytes(), b"A" * 300000)
+        self.assertEqual(config.readlink(), target)
+        self.assertEqual(target.read_text(), '{"external":true}')
+        self.assertEqual(catalog.load(self.ctx)["restrictions"], [])
+        self.assertEqual(self.raw(), defaults())
+        self.assertFalse(storage.recovery_status(self.ctx)["writes_blocked"])
+
+    def test_catalog_used_for_recovery_budget_cannot_change_after_prepare(self):
+        plan, _, _ = self.native_budget_plan(0, 1024)
+        operation = self.operation(plan=plan)
+        data = catalog.load(self.ctx)
+        source = next(iter(data["sources"].values()))
+        source["provenance"].append(str(self.home / "new-alias" / "SKILL.md"))
+        storage.replace(self.ctx.state / "state.json", json_node(data))
+        before = snapshot(self.home, links=True)
+        with self.assertRaises(SkillError):
+            tx.apply(operation, self.bridge)
+        self.assertEqual(snapshot(self.home, links=True), before)
+
+    def test_recovery_path_limit_reserves_possible_catalog_correction(self):
+        plan = storage.Plan(self.ctx)
+        for index in range(tx.MAX_CHANGES):
+            plan.add(self.home / ("entry-%03d" % index), file_node(b"value"), "create entry")
+        before = snapshot(self.home, links=True)
+        with self.assertRaisesRegex(SkillError, "recovery path limit"):
+            self.operation(plan=plan)
+        self.assertEqual(snapshot(self.home, links=True), before)
+
     def test_preserved_strict_native_file_symlink_releases_only_owned_restrictions(self):
         from test_native_activation import NativeSandbox
         NativeSandbox.install(self, "gemini")

@@ -313,6 +313,22 @@ def _consistent(plan, data, overlay):
         _owned(plan, path, expected, overlay)
 
 
+def ownership_release_budget(ctx, node):
+    """Bound a catalog rewrite without removing records from the projection.
+
+    Conflict release deletes ownership or changes binding state. Retaining all
+    records with the longest binding-state values bounds every subset of those
+    corrections; the projection is evidence sizing only, never persisted state.
+    """
+    data = _decode(ctx, node)
+    if data is None:
+        return None
+    if data["version"] == 2:
+        for binding in data["bindings"].values():
+            binding.update(intent="inherit", exposure="legacy-copy")
+    return max((node, json_node(data)), key=lambda value: len(node_bytes(value)))
+
+
 def _release_conflicts(plan, data, conflicts):
     if data is None:
         return []
