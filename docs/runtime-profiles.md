@@ -1,6 +1,6 @@
 # Private Pi-family saved-default bridge
 
-`omarchy_skills.runtime_profiles` prepares and executes field edits through the installed `@firstpick/pi-utils` 0.3.3 `./resource-management` export. It has no GUI/backend entry point. A transaction coordinator must durably journal the mutation before calling `apply` or `compensate`. Storage journal integration and application policy planning remain separate work.
+`omarchy_skills.runtime_profiles` prepares and executes field edits through the installed `@firstpick/pi-utils` 0.3.3 `./resource-management` export. It has no GUI/backend entry point. A transaction coordinator must durably journal the mutation before calling `apply` or `compensate`. The private coordinator in [runtime-transactions.md](runtime-transactions.md) now supplies journaled filesystem/catalog coordination and explicit recovery. Application policy planning remains separate work.
 
 The utility owns the lock, schema normalization and atomic writer. Python never creates utility lock records or writes settings JSON. The bridge imports the installed module; it ships no utility implementation or Node/npm dependency.
 

@@ -11,7 +11,7 @@ import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Literal, TypedDict
+from typing import Literal, NotRequired, TypedDict
 
 from .common import (MAX_BYTES, MAX_DEPTH, MAX_FILES, Context, SkillError, digest, exists, json_node, no_links,
                      node_bytes, read_bytes, snapshot, symlink_node)
@@ -301,7 +301,7 @@ class RecoveryPathStatus(TypedDict):
 
 
 class RecoveryStatus(TypedDict):
-    status: Literal["absent", "completed", "recoverable", "conflicted", "invalid", "unreadable"]
+    status: Literal["absent", "completed", "recoverable", "conflicted", "invalid", "unreadable", "external-recovery"]
     pending: bool | None
     version: int | None
     journal_status: str | None
@@ -311,6 +311,8 @@ class RecoveryStatus(TypedDict):
     write_block_reason: str | None
     conflicts: list[RecoveryConflict]
     paths: list[RecoveryPathStatus]
+    kind: NotRequired[str]
+    external_progress: NotRequired[str]
 
 
 class _InvalidRecovery(SkillError):
@@ -421,7 +423,7 @@ def _recovery_object(pairs: list[tuple[str, object]]) -> dict:
 
 
 def recovery_status(ctx: Context) -> RecoveryStatus:
-    """Inspect v1 recovery evidence without locking, writing or following links.
+    """Inspect filesystem v1 or external v3 evidence without executing a writer.
 
     `restore_eligible` describes a path's observed compatibility with the saved
     before/after states, including a missing in-flight entry. It authorizes no
@@ -472,8 +474,13 @@ def recovery_status(ctx: Context) -> RecoveryStatus:
         else:
             result["pending"] = None
             raise _InvalidRecovery("invalid-status", "Recovery journal has an unknown transaction status")
+        if type(version) is int and version == 3:
+            from .runtime_transactions import journal_status
+            result.update(journal_status(ctx, record))
+            result["context"]["valid"] = True
+            return result
         if type(version) is not int or version != 1:
-            raise _InvalidRecovery("unsupported-version", "Recovery inspection supports journal version 1 only")
+            raise _InvalidRecovery("unsupported-version", "Recovery inspection supports filesystem v1 or private runtime v3 journals")
         valid_context = (record.get("state") == str(ctx.state)
                          and record.get("scope", ctx.scope) == ctx.scope)
         result["context"]["valid"] = valid_context
@@ -621,6 +628,12 @@ def maintenance_record(ctx: Context, node: dict | None) -> dict | None:
                 _validated_v1_changes(record, ctx)
                 return None
             _maintenance_v1(record, ctx)
+        elif record["version"] == 3:
+            from .runtime_transactions import validate_record
+            validate_record(ctx, record)
+            if record["status"] in ("committed", "rolled-back"):
+                return None
+            raise SkillError("External runtime recovery requires an explicit trusted runtime recovery preview")
         elif record["version"] == 2:
             if set(record) - {"directory_moves"} != {"version", "status", "state", "scope", "changes", "original", "dispositions", "kind"}:
                 raise ValueError("invalid reconciliation fields")
