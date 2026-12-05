@@ -1,8 +1,8 @@
-# Skill manager reference
+# SyncAgentSkills reference
 
 [README](README.md) · [Development](DEVELOPMENT.md)
 
-Skill Manager is GUI-only. The panel uses a private Python stdio helper; there is no terminal menu, management CLI, or public console entrypoint. `skill-manager` opens the ordinary desktop GUI.
+SyncAgentSkills is GUI-only. The panel uses a private Python stdio helper; there is no terminal menu, management CLI, or public console entrypoint. `sync-agent-skills` opens the ordinary desktop GUI.
 
 ## Requirements and opening
 
@@ -10,7 +10,7 @@ The ordinary desktop app requires Python 3.11+, PyYAML 6 and optional PySide6 6.
 
 The Omarchy panel uses Omarchy Quattro, system Python 3.11+, and PyYAML 6 from Arch's `python-yaml` package. Missing dependencies require a separate user-approved package installation. The plugin does not install them or make network requests.
 
-Open the desktop window with `skill-manager`, or use `skill-manager --demo` for isolated temporary sample skills. The installed wheel includes its QML resources; it does not depend on the checkout directory.
+Open the desktop window with `sync-agent-skills`, or use `sync-agent-skills --demo` for isolated temporary sample skills. The installed wheel includes its QML resources; it does not depend on the checkout directory.
 
 Open the enabled Omarchy panel through its host command:
 
@@ -148,6 +148,11 @@ Profile saves retain the same one-use approval token and can require approval wi
 ## Recovery and retained data
 
 Private state lives at `$XDG_DATA_HOME/omarchy-skill-manager`, normally `~/.local/share/omarchy-skill-manager`, or `<project>/.omarchy-skills`. It includes catalog metadata, standalone adapters, native ownership records, legacy policy backups, the current transaction journal and retained recovery evidence. Keep it owner-only and exclude project state from version control.
+
+These are compatibility paths retained after the SyncAgentSkills rename. The
+rename does not create a second catalog, move sources, change journal paths or
+alter the permanent Omarchy ID `firstpick.skill-manager`. Internal Python imports
+also remain `omarchy_skills`. Use `sync-agent-skills` for the desktop launcher.
 
 After an interruption, startup reports pending recovery and keeps inspection available while blocking normal writes. Open **Recovery & legacy**. Strict recovery restores unchanged recorded paths. **Review recovery conflicts…** lists intervening edits and requires explicit preservation choices before issuing a new ready preview. Conflicted paths remain untouched; their ownership is released or reconciled only where a consistent catalog can be proved. There is no force-clear action.
 

@@ -1,10 +1,15 @@
-# Skill Manager
+# SyncAgentSkills
+
+Previously Skill Manager. The desktop command and Arch package are now
+`sync-agent-skills`. Existing catalogs, links and recovery data keep their
+original locations. The Omarchy plugin ID remains `firstpick.skill-manager`
+so installed plugins and the existing marketplace listing retain their identity.
 
 Discover local Agent Skills, share unchanged originals across coding environments, and manage supported native settings from an Arch desktop window or Omarchy panel.
 
 ## Main Window
 
-![Skill Manager with sidebar navigation and a wide list of sample skills](preview.png)
+![SyncAgentSkills with sidebar navigation and a wide list of sample skills](preview.png)
 
 Omarchy panel with isolated sample skills. The ordinary desktop app uses the same shared views.
 
@@ -20,7 +25,7 @@ Omarchy panel with isolated sample skills. The ordinary desktop app uses the sam
 - Maintain a user-wide or project catalog, detach selected bindings, recheck links and retire catalog records without deleting originals.
 - Inspect interrupted operations, explicitly preserve conflicting external edits and prepare a guarded downgrade to saved v1 state.
 
-Skill Manager is GUI-only. Native controls depend on the installed client version, scope and policy. Shared roots and account-only surfaces can prevent independent controls; a batch containing an unsupported cell refuses before writes. Full parity across every app and account is not established.
+SyncAgentSkills is GUI-only. Native controls depend on the installed client version, scope and policy. Shared roots and account-only surfaces can prevent independent controls; a batch containing an unsupported cell refuses before writes. Full parity across every app and account is not established.
 
 ## Before you link
 
@@ -52,14 +57,16 @@ Optional Pi/OMP saved-profile integration also needs Node, a supported existing 
 
 ## Install and open
 
-For the ordinary Arch desktop app, build the local [Arch package](packaging/arch/README.md) and open **Skill Manager** from the application menu or run `skill-manager`. The launcher opens the GUI and accepts `--demo` for temporary sample skills. It provides no skill-management commands.
+For the ordinary Arch desktop app, build the local [Arch package](packaging/arch/README.md) and open **SyncAgentSkills** from the application menu or run `sync-agent-skills`. The launcher opens the GUI and accepts `--demo` for temporary sample skills. It provides no skill-management commands.
 
-From a checkout with the dependencies available, `python3 bin/skill-manager` opens the same window. A Python environment can install the optional GUI extra with `python3 -m pip install '.[gui]'`; use a virtual environment, not the system Python environment.
+From a checkout with the dependencies available, `python3 bin/sync-agent-skills` opens the same window. A Python environment can install the optional GUI extra with `python3 -m pip install '.[gui]'`; use a virtual environment, not the system Python environment.
 
-For the Omarchy panel, install from the public source repository. Marketplace listing approval is pending:
+For the Omarchy panel, install from the public source repository. The existing
+marketplace listing is being prepared for the repository rename and a new
+exact-commit review; its older snapshot does not verify this candidate:
 
 ```bash
-omarchy plugin add https://github.com/Firstp1ck/omarchy-skill-manager.git --enable
+omarchy plugin add https://github.com/Firstp1ck/sync-agent-skills.git --enable
 ```
 
 Open the GUI through Omarchy's plugin host:

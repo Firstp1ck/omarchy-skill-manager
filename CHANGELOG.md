@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Rename the app to SyncAgentSkills and the desktop command, Python distribution
+  and Arch package to `sync-agent-skills`.
+- Update repository links to `Firstp1ck/sync-agent-skills`.
+- Preserve the permanent Omarchy ID `firstpick.skill-manager`, existing state
+  paths and internal Python imports so the rename does not move user data.
+- Prepare the existing marketplace listing's repository migration and a newer
+  exact-commit update request. Earlier verification does not cover this candidate.
+
 ## 0.5.3
 
 - Highlight linked skills with a persistent LINKED marker, accent outline and bold source path in All skills and Library.

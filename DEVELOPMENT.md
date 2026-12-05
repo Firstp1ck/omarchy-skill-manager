@@ -6,7 +6,7 @@ Contributor-only architecture, protocol, testing, and release information.
 
 ## Contract
 
-Skill Manager is GUI-only. New sharing creates links to unchanged original skills and preserves declared names. It neither converts harness-specific instructions nor certifies runtime compatibility. Existing directory-root links are respected without any .dotfiles assumption.
+SyncAgentSkills is GUI-only. New sharing creates links to unchanged original skills and preserves declared names. It neither converts harness-specific instructions nor certifies runtime compatibility. Existing directory-root links are respected without any .dotfiles assumption.
 
 The current staged Arch implementation uses Sol workers and Sol reviews. Tests and self-review are not independent review evidence.
 
@@ -28,7 +28,7 @@ The current staged Arch implementation uses Sol workers and Sol reviews. Tests a
 | desktop.py / desktop_transport.py | Optional PySide6 window host and bounded QProcess transport |
 | scripts/ | Contributor-only validation and reproducible source packaging |
 
-`bin/skill-manager-backend` is private to the GUI. `skill-manager` is a GUI launcher, with a matching checkout script in `bin/`. There is no public management CLI or module launcher. Core and private-backend imports do not require Qt.
+`bin/sync-agent-skills-backend` is private to the GUI. `sync-agent-skills` is a GUI launcher, with a matching checkout script in `bin/`. There is no public management CLI or module launcher. Core and private-backend imports do not require Qt.
 
 ## Catalog and source identity
 

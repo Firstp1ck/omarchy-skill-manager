@@ -1,6 +1,6 @@
 # Security boundaries
 
-Skill Manager runs unsandboxed with your user permissions, either as an ordinary desktop app or inside Omarchy. Marketplace validation is not a security audit, certification, or guarantee.
+SyncAgentSkills runs unsandboxed with your user permissions, either as an ordinary desktop app or inside Omarchy. Marketplace validation is not a security audit, certification, or guarantee.
 
 ## Unchanged, live source links
 
@@ -48,6 +48,6 @@ Directory adapter replacement is recoverable, not globally atomic. The advisory 
 
 Omarchy currently follows mutable upstream HEAD for plugin installs/updates. A reviewed marketplace commit does not automatically cover future changes. Review updates and dependencies yourself.
 
-Report vulnerabilities through [GitHub's private vulnerability reporting form](https://github.com/Firstp1ck/omarchy-skill-manager/security/advisories/new). Private reporting is enabled for this repository. Include the affected version or commit and a minimal reproduction without private skill contents or credentials.
+Report vulnerabilities through [GitHub's private vulnerability reporting form](https://github.com/Firstp1ck/sync-agent-skills/security/advisories/new). Private reporting is enabled for this repository. Include the affected version or commit and a minimal reproduction without private skill contents or credentials.
 
 Do not post credentials, private skill contents, recovery journals, or exploit details in public issues. Coordinate disclosure with the maintainer through the private report.
