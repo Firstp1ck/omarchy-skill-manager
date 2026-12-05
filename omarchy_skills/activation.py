@@ -507,6 +507,48 @@ def validate_config_entries(data, node_for):
             native.plan_edit(contract, text, [selector], enabled=False, profile=profile, records=entries)
 
 
+def guard_off_attachment(plan, data, source_id, environment_id, root):
+    """Retain native off only when unchanged path exclusions cover the loading route."""
+    binding = data["bindings"].get(catalog._binding_id(source_id, environment_id))
+    if not binding or binding["intent"] != "off":
+        return
+    pair = source_id, environment_id
+    records = [record for record in data["restrictions"]
+               if any((cell["source_id"], cell["environment_id"]) == pair for cell in record["cells"])]
+    paths = [record for record in records if record["entry"]["selector"]["kind"] == "path"]
+    if not paths:
+        return
+    for record in records:
+        path = Path(record["config"])
+        for cell in record["cells"]:
+            logical = Path(cell["logical_config"])
+            if logical.resolve(strict=False) != path:
+                raise SkillError("Recorded native configuration route changed; restore it before attachment")
+            catalog._guard_source_route(plan, logical)
+            config_root = catalog.resolve_skill_root(logical.parent, plan.ctx.project or plan.ctx.home)
+            catalog._scope_root(plan.ctx, config_root)
+            config_root.verify()
+            if config_root not in plan.roots:
+                plan.roots.append(config_root)
+        read_bytes(path, native.MAX_TEXT_BYTES)
+        catalog._guard_entry(plan, path)
+    validate_config_entries({"restrictions": records}, lambda path: snapshot(path))
+    # Pi compares the discovered logical filename exactly, without realpath.
+    # Other path-selector clients conservatively require both root identities.
+    source = data["sources"][source_id]
+    name = source["name"]
+    pi = paths[0]["entry"]["client"] == "pi"
+    bases = (root.logical,) if pi else (root.logical, root.physical)
+    relative = Path(name) / "SKILL.md"
+    if pi and source["kind"] == "standalone" and Path(source["canonical"]).parent == root.physical:
+        relative = Path(source["canonical"]).name
+    required = {str(base / relative) for base in bases}
+    covered = {record["entry"]["selector"]["value"] for record in paths}
+    if not required <= covered:
+        raise SkillError(f"{environment_id}/{name}: native off does not cover the resulting logical loading path; "
+                         "use native activation on to attach and release exclusions, or qualify off with this route already present")
+
+
 def _remove_owners(plan, data, pairs, working):
     retained = []
     for record in data["restrictions"]:
@@ -565,10 +607,10 @@ def activate(ctx, source_ids, environment_ids, intent, *, selection="subset", ce
             environment_ids = list(configured)
         catalog._environment_selection(environment_ids)
         selected = set(environment_ids)
-        if selection == "only" and (intent != "on" or not selected <= set(configured)):
+        if selection == "only" and intent != "on":
             raise SkillError("Only requires on intent and an explicit configured-local subset")
         requested = {(source_id, environment_id): ("off" if selection == "only" and environment_id not in selected else intent)
-                     for source_id in sources for environment_id in (configured if selection == "only" else dict.fromkeys(environment_ids))}
+                     for source_id in sources for environment_id in (dict.fromkeys([*environment_ids, *configured]) if selection == "only" else dict.fromkeys(environment_ids))}
     if not requested or len(requested) > MAX_CELLS:
         raise SkillError("Select between 1 and 4096 native cells")
     selected_environments = {pair[1] for pair in requested}
@@ -611,7 +653,7 @@ def activate(ctx, source_ids, environment_ids, intent, *, selection="subset", ce
         if blocked:
             raise ActivationBlocked(requested, blocked, configured, selection)
         # One config cannot represent contrary independent requests for a selector.
-        selectors_by_cell = {}
+        selectors_by_cell, attachments = {}, {}
         for pair, action in requested.items():
             if action == "inherit":
                 continue
@@ -619,6 +661,11 @@ def activate(ctx, source_ids, environment_ids, intent, *, selection="subset", ce
             contract, logical, path, profile = qualified[environment_id]
             record = data["sources"][source_id]
             routes = [route for route in scans[environment_id] if _matches(route, record)]
+            if action == "off" and ctx.project and contract.client == "pi":
+                user_roots = (ctx.pi / "skills", ctx.home / ".agents/skills")
+                if any(any(Path(route["path"]).is_relative_to(root) for root in user_roots) for route in routes):
+                    raise SkillError("Pi project exclusions do not govern inherited user resources; "
+                                     "configure off in user scope or remove the inherited loading route explicitly")
             if action == "on":
                 source = catalog._inspect(plan, record)
                 source_policy, _ = metadata(read_bytes(source.file.resolve(strict=True), native.MAX_TEXT_BYTES).decode("utf-8"))
@@ -629,9 +676,10 @@ def activate(ctx, source_ids, environment_ids, intent, *, selection="subset", ce
                     for manifest in (parent / ".claude-plugin/plugin.json", parent / ".codex-plugin/plugin.json", parent / "plugin.json"):
                         if plan.text(manifest) is not None:
                             raise SkillError("Plugin-origin source requires its qualified plugin lifecycle; native file sharing cannot establish activation")
-                catalog._attach_one(plan, data, source_id, record, source, environment_id)
+                attachments[pair] = source
                 root = catalog._candidate(plan, environment_id)
-                routes.append({"path": str(root.physical / record["name"] / "SKILL.md"), "physical": str(source.file.resolve(strict=True))})
+                for base in {root.logical, root.physical}:
+                    routes.append({"path": str(base / record["name"] / "SKILL.md"), "physical": str(source.file.resolve(strict=True))})
             selectors = _selector_list(contract, record, routes)
             selectors_by_cell[pair] = selectors
             if contract.client not in ("codex", "pi"):
@@ -705,6 +753,10 @@ def activate(ctx, source_ids, environment_ids, intent, *, selection="subset", ce
                 data["bindings"][binding_id] = {"source_id": source_id, "environment_id": environment_id, "scope": ctx.scope,
                     "intent": action, "deployment_id": None, "exposure": "detached", "root": catalog._root_dict(root)}
             data["bindings"][binding_id].update(intent=action, activation="native")
+            if action == "on":
+                # Attachment sees the resulting intent only after qualified release
+                # and external-policy validation, without a caller bypass flag.
+                catalog._attach_one(plan, data, source_id, data["sources"][source_id], attachments[pair], environment_id)
         for path, text in working.items():
             before = plan.observe(path)
             after = file_node(text.encode("utf-8"), before["mode"] if before else 0o600) if text is not None else None

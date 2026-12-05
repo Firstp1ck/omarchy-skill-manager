@@ -459,6 +459,8 @@ def _attach_one(plan, data, source_id, record, source, environment_id):
     destination = root.physical / source.name
     binding_id = _binding_id(source_id, environment_id)
     prior = data["bindings"].get(binding_id)
+    from .activation import guard_off_attachment
+    guard_off_attachment(plan, data, source_id, environment_id, root)
     if prior and prior["deployment_id"]:
         prior_root = _capture_root(plan, prior["root"])
         if prior_root != root:

@@ -109,6 +109,8 @@ A deployment has `{id, source_id, path, hash, kind, target}`. `target` exists on
 
 `intent: on` records the selected link-maintenance request, not effective activation. `detach` transitions selected bindings to `inherit`, or retains `off` when an owned native restriction remains, preserving every unselected binding. The physical link remains until its last managed dependent detaches. Detached bindings are not repaired by `recheck`. Native activation can retain `off` with a validated native restriction, independently of physical deployment ownership. Link-only operations never establish runtime activation. Origins and equivalent borrowed links/directories stay unowned and are never deleted.
 
+Attach and recheck preserve native off only when the unchanged recorded path exclusions cover the resulting loading route. Pi uses the logical filename, so excluding an original does not cover a new symlink to it. An uncovered route refuses without writes and directs the caller through qualified native activation. Already covered repairs remain supported and guard settings against drift. Native on composes attachment and release of the selected owned exclusions in one Plan.
+
 ## Guards and remaining integration
 
 Registry destination candidates are inputs to this link planner, not registry write permission. It accepts configured local Pi, OMP, Codex, Claude Code, Cursor, OpenCode, Gemini and Antigravity roots only after the root resolver and scope checks pass. T3 private profiles, remote instances, account/manual clients and unknown roots refuse. Explicitly retained unavailable local clients can receive links without claiming runtime availability.
