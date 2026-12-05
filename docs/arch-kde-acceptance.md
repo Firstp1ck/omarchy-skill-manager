@@ -4,8 +4,8 @@ The ordinary Arch desktop application is installed and its bounded GUI journeys 
 
 ## Candidate and environment
 
-- Installed application source: `844f08d`, branch `feat/arch-multi-environment-skills`. The 14 journeys below were executed on `ce5775e`; the post-review checks below cover the catalog correction. Package version remains `0.5.3-1`; no release tag was created.
-- Installed source archive SHA-256: `162b44858fe8f429c621cc7b371de309175cec2c3162bc558f654a0425ce348c`. Earlier `ce5775e` archive: `76da7d2fd6824add05e605fdb54af85d9b30a9900644a3c9ce86becc68fba951`.
+- Installed source: `9578706`, branch `feat/arch-multi-environment-skills` (application code `76741c7`; later commit changes a timeout test and acceptance records). The 14 journeys below were executed on `ce5775e`; post-review checks below cover both council corrections. Package version remains `0.5.3-1`; no release tag was created.
+- Installed source archive SHA-256: `d2784da697d2c2fae58619941c44fab04b823da122398060916fa43be8787e3b`. Earlier `844f08d` archive: `162b44858fe8f429c621cc7b371de309175cec2c3162bc558f654a0425ce348c`; `ce5775e`: `76da7d2fd6824add05e605fdb54af85d9b30a9900644a3c9ce86becc68fba951`.
 - Isolated official Arch cloud image, kernel `7.3.6-arch1-2`, Plasma `6.8.3-1`, Wayland, Python `3.14.10`, PySide6/Qt `6.12.1`.
 - Codex `0.174.0`, Pi `1.8.0`, Gemini CLI `0.71.1`, OMP `19.2.1`, Claude Code `2.1.337`, OpenCode `1.19.6`, T3 `0.1.13`, Antigravity CLI `1.5.25`, Bun `1.4.5`. ChatGPT `26.1201.41126-1`, Cursor `3.33`, Antigravity App `2.38` and IDE `2.10` payloads are installed. Installation alone does not verify skill support.
 - Matt Pocock skills commit `f72828b1963140a33111a18bb3c4c64ebac305bc`: 40 skills, 122 skill/resource files initially placed only in Pi. The final SHA-256, mode and size manifest exactly matches that baseline.
@@ -38,7 +38,7 @@ Pi invocation used its real TUI and extension with a deterministic guest-loopbac
 ## Checks and limits
 
 - Host full suite: 642 pass in 166.462 seconds, zero skips. It began on `055d93c`; fixture-only `ce5775e` landed during execution. Those two isolated-project fixture changes also passed separately.
-- Final guest package check on exact `ce5775e`: 642 pass in 219.879 seconds, zero skips; source release validation passed. This is the exact-tree full-suite evidence for the installed candidate.
+- Earlier guest package check on exact `ce5775e`: 642 pass in 219.879 seconds, zero skips; source release validation passed. Final installed-candidate checks are recorded below.
 - Python 3.11.13: earlier 635-test run passed 633 with two missing-build-tool skips; after installing that tool in the disposable environment, both wheel checks passed separately. All seven later Pi discovery tests pass on 3.11. No single 642-test Python 3.11 run is claimed.
 - Shared QML lint, wheel/source packaging and compilation passed. Omarchy-specific imports/runtime are unavailable in this VM.
 
@@ -62,6 +62,25 @@ Neon R1 scored the earlier candidate **8.5/10**, subject to one functional corre
 
 Correction `76741c7` permits retaining a saved name only when the sole blocking reason is missing OMP admission for new names. New names, ambiguous sources and native-excluded sources remain blocked. All 27 runtime-policy tests pass; the three new checks also pass on Python 3.11. Neon R2 accepted at **9/10**, independently verifying real before/after saves and the safety boundaries. Both council seats are complete.
 
-The first new guest full run executed all 648 checks in 441.411 seconds, with one failure in a timeout fixture that assumed the actual write occurred within 400ms. Disk contention instead caused a pre-write timeout. The fixture now synchronizes its injected deadline to an actual post-rename marker, retains the real write/unknown-outcome/compensation assertions, and deliberately delays pre-rename work beyond 400ms. Removing synchronization reproduces the failure. Production timeout code is unchanged. Further host runs ended SIGTERM/143 without a test failure; streaming output did not resolve the cause. Final host/package runs will be sequential to reduce observed I/O contention; corrected-package GUI verification remains pending.
+The first new guest full run executed all 648 checks in 441.411 seconds, with one failure in a timeout fixture that assumed the actual write occurred within 400ms. Disk contention instead caused a pre-write timeout. The fixture now synchronizes its injected deadline to an actual post-rename marker, retains the real write/unknown-outcome/compensation assertions, and deliberately delays pre-rename work beyond 400ms. Removing synchronization reproduces the failure. Production timeout code is unchanged. Further host runs ended SIGTERM/143 without a test failure; streaming output did not resolve the cause. Final host/package runs were then performed sequentially to reduce observed I/O contention; their passing results and installed GUI verification follow below.
 
 Three non-blocking Neon findings remain recorded in the plan: repeated provenance paths without reader labels, a red external-writer explanation after completed recovery, and generic/duplicated unsupported-client diagnostics. Saved state, blocked-cell evidence and mutation/recovery gates remain correct. Wayland acceptance wording and the **Legacy cleanup…** documentation label are corrected. Full parity remains incomplete.
+
+Final council rounds (scoped development candidate, two explicitly requested inference providers):
+
+| Delegate | Round 1 | Round 2 |
+| --- | --- | --- |
+| GPT Astra 6 | 7/10, catalog race | 9/10, resolved |
+| Gemini 4 Neon | 8.5/10, shared-profile preservation | 9/10, resolved |
+
+The provider reported running `gemini-4-neon-high` for the requested `gemini-4-neon` high-effort seat. Neither score establishes full client/platform parity.
+
+## Final installed candidate
+
+- Exact `9578706` host suite: **648 pass in 168.562 seconds, zero skips**. Log: `Development/Reviews/omarchy-skill-manager/arch-kde/post-rename-final-host.log`. Qt teardown emitted two `busy`-of-null diagnostics after the successful suite; no assertion failed.
+- Exact `9578706` guest `makepkg`: **648 pass in 296.495 seconds, zero skips**; 116-file release validation and package creation passed. Log: `Development/Reviews/omarchy-skill-manager/arch-kde/9578706-makepkg.log`. Running host and guest checks sequentially reduced the measured guest duration from 441.411 seconds under contention; assertions, production deadlines and resource limits were retained. This comparison includes the repaired test fixture and different cache conditions, so it is not a controlled performance benchmark.
+- Package installed and launched through KDE. The same prepopulated shared Pi/OMP selection rejected by the old package now produced a ready preview and committed while preserving `ask-matt` and `neon-unavailable`. The installed runtime-policy module hash equals the reviewed source. Catalog hash remained `3ea804e12da1f50c238d1774a160f1d301bd718c4d44854f2dbb247a72c5347d`.
+- The labeled profile fixture was then restored through the GUI to whole-profile inheritance (`null`), with exact unavailable-name removal and shared-impact confirmations. Independent readback equals the original complete settings JSON, preserves the exact-model override, and confirms a completed journal. All 40 original skills/122 files still match the baseline hashes, sizes and permissions. The app closed normally.
+- Retained VM evidence: `161-old-shared-preservation-refused.png`, `165-final-shared-preservation-ready.png`, `170-profile-reset-preview.png`, `172-final-library-verified.png`, `neon-f1-final-preservation-readback.json`, `neon-f1-final-restored.json`, and `guest-source-9578706.json`.
+
+Both final council corrections are resolved for this bounded candidate. No further review round, push, release or publication was performed. Full requested parity remains incomplete for the client/account/platform gates above, and the plan remains under `plans/planned/`.
