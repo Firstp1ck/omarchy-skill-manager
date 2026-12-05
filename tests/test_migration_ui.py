@@ -30,7 +30,7 @@ class MigrationUIBridgeTests(unittest.TestCase):
 
     def test_v1_listing_and_cancel_leave_catalog_bytes_until_explicit_migration(self):
         # Released v1's empty on-disk schema is an independent migration baseline.
-        self.ctx.state.mkdir(parents=True)
+        self.ctx.state.mkdir(parents=True, mode=0o700)
         path = self.ctx.state / "state.json"
         baseline = b'{"version":1,"skills":{},"policies":[]}\n'
         path.write_bytes(baseline)
