@@ -12,6 +12,6 @@ Optional Pi/OMP saved-profile integration requires Node and an independently qua
 
 The recipe uses `SKIP` for makepkg's checksum field because the archive is generated locally from the reviewed tree. Verify the source builder's checksum before building. A published package must replace this with the exact reviewed release SHA-256; this recipe is not a published repository package. Checks use a private temporary directory beneath the build tree because the runtime helper refuses shared writable ancestors such as `/tmp`.
 
-`skill-manager --demo` uses temporary sample skills and storage. The ordinary window does not use layer-shell. Real X11 and Wayland desktop acceptance is still required before advertising desktop support as verified. Building the package and offscreen rendering cannot establish window-manager integration.
+`skill-manager --demo` uses temporary sample skills and storage. The ordinary window does not use layer-shell. Package installation and app workflows passed in an Arch/KDE Plasma Wayland VM. GNOME and native Xorg remain unverified; building the package and offscreen rendering do not establish those integrations. The repository acceptance report is `docs/arch-kde-acceptance.md`.
 
 The [Omarchy source plugin](../../README.md) remains a separate installation option. Both hosts share the same QML presentation and private backend. Existing state locations remain unchanged.

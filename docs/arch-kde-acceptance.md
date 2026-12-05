@@ -4,8 +4,8 @@ The ordinary Arch desktop application is installed and its bounded GUI journeys 
 
 ## Candidate and environment
 
-- Application source: `ce5775e`, branch `feat/arch-multi-environment-skills`. Later acceptance documentation does not change the installed application. Package version remains `0.5.3-1`; no release tag was created.
-- Source archive SHA-256: `76da7d2fd6824add05e605fdb54af85d9b30a9900644a3c9ce86becc68fba951`.
+- Installed application source: `844f08d`, branch `feat/arch-multi-environment-skills`. The 14 journeys below were executed on `ce5775e`; the post-review checks below cover the catalog correction. Package version remains `0.5.3-1`; no release tag was created.
+- Installed source archive SHA-256: `162b44858fe8f429c621cc7b371de309175cec2c3162bc558f654a0425ce348c`. Earlier `ce5775e` archive: `76da7d2fd6824add05e605fdb54af85d9b30a9900644a3c9ce86becc68fba951`.
 - Isolated official Arch cloud image, kernel `7.3.6-arch1-2`, Plasma `6.8.3-1`, Wayland, Python `3.14.10`, PySide6/Qt `6.12.1`.
 - Codex `0.174.0`, Pi `1.8.0`, Gemini CLI `0.71.1`, OMP `19.2.1`, Claude Code `2.1.337`, OpenCode `1.19.6`, T3 `0.1.13`, Antigravity CLI `1.5.25`, Bun `1.4.5`. ChatGPT `26.1201.41126-1`, Cursor `3.33`, Antigravity App `2.38` and IDE `2.10` payloads are installed. Installation alone does not verify skill support.
 - Matt Pocock skills commit `f72828b1963140a33111a18bb3c4c64ebac305bc`: 40 skills, 122 skill/resource files initially placed only in Pi. The final SHA-256, mode and size manifest exactly matches that baseline.
@@ -49,4 +49,9 @@ OMP new-name runtime selection remains blocked without supported host-admitted c
 
 ## Post-acceptance council correction
 
-The journeys and exact guest package results above describe `ce5775e`. Final Astra R1 then reproduced a concurrent catalog read/guard race that can erase committed ownership or create invalid migration metadata. That finding blocks accepting the candidate. The correction binds decoded data, retained migration bytes and approval guards to one file snapshot, including catalog-dependent runtime qualification. Three cooperating-writer regressions pass and fail against the prior code. Updated full-suite/package evidence and the bounded final review are pending; earlier GUI evidence is not presented as verification of this correction.
+The journeys and earlier package results above describe `ce5775e`. Final Astra R1 reproduced a concurrent catalog read/guard race that could erase committed ownership or create invalid migration metadata. Correction `844f08d` binds decoded data, retained migration bytes and approval guards to one file snapshot, including catalog-dependent runtime qualification. Three actual cooperating-writer regressions pass and fail against the prior code. The same three pass on Python 3.11.
+
+- Exact `844f08d` host suite: **645 pass in 159.240 seconds, zero skips**. The earlier quiet host run ended with unexplained SIGTERM/143 and an empty log; it is not counted as passing. Budget counters recorded no OOM or memory-pressure events. A diagnostic repeat added per-test output and signal stack tracing, passed normally, and left the termination cause unresolved.
+- Exact guest `844f08d` `makepkg`: **645 pass in 248.092 seconds, zero skips**, release validation passed for 116 files, and package creation succeeded. The package was installed in the same KDE guest. Installed catalog/runtime-policy module hashes match the reviewed checkout.
+- Fresh desktop-entry launch retained the 40-source library. Recheck of `ask-matt` planned zero path changes; Cancel returned without writing. Explicit shared Pi/OMP runtime inspection read the global inherited selection (`null`). Catalog and runtime-store hashes stayed unchanged; all 122 original files still exactly match baseline hashes, sizes and modes. Screenshots `147`–`154`, `844f08d-smoke-readback.txt` and `guest-source-844f08d.json` retain these checks.
+- Astra R2 accepted the bounded correction, **9/10**: 58 focused tests and four additional cooperating-writer/output-validation probes passed. Fresh retries preserve ownership, exact legacy backups and runtime compatibility. R1-1 is resolved. Neon R1 remains pending; this report does not claim final council completion.

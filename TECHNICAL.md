@@ -6,7 +6,7 @@ Skill Manager is GUI-only. The panel uses a private Python stdio helper; there i
 
 ## Requirements and opening
 
-The ordinary desktop app requires Python 3.11+, PyYAML 6 and optional PySide6 6.8+. On Arch, use the [desktop package recipe](packaging/arch/README.md). It opens a normal Qt window without Omarchy or layer-shell. Real Arch X11 and Wayland acceptance remains pending.
+The ordinary desktop app requires Python 3.11+, PyYAML 6 and optional PySide6 6.8+. On Arch, use the [desktop package recipe](packaging/arch/README.md). It opens a normal Qt window without Omarchy or layer-shell. Arch/KDE Plasma Wayland installation and app workflows passed; GNOME, native Xorg and the Omarchy runtime remain unverified. The repository acceptance report is `docs/arch-kde-acceptance.md`.
 
 The Omarchy panel uses Omarchy Quattro, system Python 3.11+, and PyYAML 6 from Arch's `python-yaml` package. Missing dependencies require a separate user-approved package installation. The plugin does not install them or make network requests.
 

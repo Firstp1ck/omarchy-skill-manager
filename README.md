@@ -32,7 +32,7 @@ The app runs unsandboxed with your user permissions. It does not execute skill s
 
 ## Requirements
 
-The ordinary desktop window uses Python 3.11+, PyYAML 6, PySide6 6.8+ and Qt Quick Controls. On Arch, the desktop package declares `python`, `python-yaml`, `pyside6`, `qt6-declarative`, `qt6-svg` and `qt6-wayland`. Omarchy and layer-shell are not required for this window. Real X11 and Wayland desktop acceptance checks are still pending; offscreen rendering and sample workflows have been verified.
+The ordinary desktop window uses Python 3.11+, PyYAML 6, PySide6 6.8+ and Qt Quick Controls. On Arch, the desktop package declares `python`, `python-yaml`, `pyside6`, `qt6-declarative`, `qt6-svg` and `qt6-wayland`. Omarchy and layer-shell are not required for this window. Installation and app workflows have been verified in an Arch/KDE Plasma Wayland VM. GNOME and native Xorg checks remain pending; see the repository acceptance report at `docs/arch-kde-acceptance.md` for tested client behavior and limits.
 
 The Omarchy panel requires:
 
