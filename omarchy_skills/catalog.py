@@ -117,29 +117,36 @@ def _root(value, ctx):
     return SkillRoot(logical, physical, boundary, tuple(tuple(link) for link in links))
 
 
-def schema(ctx):
+def _read(ctx):
     node = snapshot(ctx.state / "state.json")
     if node is None:
-        return None
+        return None, None
     try:
         value = json.loads(node_bytes(node))
         version = value["version"]
         if type(version) is not int or version not in (1, 2):
             raise ValueError("unknown schema")
-        return version
+        return node, value
     except (TypeError, ValueError, KeyError) as exc:
         raise SkillError("Invalid catalog state; do not reset it while managed entries exist") from exc
 
 
+def schema(ctx):
+    _, data = _read(ctx)
+    return data["version"] if data is not None else None
+
+
+def read(ctx):
+    """Return validated v2 data and the exact file node from which it was decoded."""
+    node, data = _read(ctx)
+    if data is None or data["version"] != 2:
+        raise SkillError("Initialize or migrate the catalog explicitly before using source-ID operations")
+    return node, validate(ctx, data)
+
+
 def load(ctx):
     """Validate IDs, references, ownership and scope before trusting persisted state."""
-    if schema(ctx) != 2:
-        raise SkillError("Initialize or migrate the catalog explicitly before using source-ID operations")
-    try:
-        data = json.loads(node_bytes(snapshot(ctx.state / "state.json")))
-    except (ValueError, TypeError, KeyError) as exc:
-        raise SkillError("Invalid schema-v2 catalog; preserve state and review ownership") from exc
-    return validate(ctx, data)
+    return read(ctx)[1]
 
 
 def validate(ctx, data):
@@ -291,7 +298,7 @@ class CatalogPlan(Plan):
 def _begin(ctx, title, instances=(), *, registry=True, environ=None):
     if _writes_blocked(ctx):
         raise SkillError("Pending recovery blocks catalog writes; review recovery first")
-    data = load(ctx)
+    node, data = read(ctx)
     if not isinstance(instances, tuple) or len(instances) > 128 or any(not isinstance(spec, envs.InstanceSpec) for spec in instances):
         raise SkillError("Instances must be a bounded tuple of validated registry records")
     if len({spec.instance_id for spec in instances}) != len(instances):
@@ -303,11 +310,14 @@ def _begin(ctx, title, instances=(), *, registry=True, environ=None):
         retained[spec.instance_id] = spec
     plan = CatalogPlan(ctx, title, tuple(retained.values()), registry=registry, environ=environ)
     data["instances"] = {key: _spec_dict(spec) for key, spec in retained.items()}
-    plan.guards.append((ctx.state / "state.json", digest(snapshot(ctx.state / "state.json")), False))
+    # The guard must describe the parsed input, even if another frontend commits
+    # while this preview is being constructed.
+    plan.guards.append((ctx.state / "state.json", digest(node), False))
     return plan, data
 
 
 def _finish(plan, data):
+    validate(plan.ctx, data)
     plan.add(plan.ctx.state / "state.json", json_node(data), "update schema-v2 source and physical binding catalog")
     return plan
 
@@ -602,10 +612,10 @@ def migrate(ctx):
     """Metadata-only migration with exact v1 backup, never inferred ownership."""
     if _writes_blocked(ctx):
         raise SkillError("Pending recovery blocks migration; review recovery first")
-    if schema(ctx) != 1:
+    old_node, old = _read(ctx)
+    if old is None or old["version"] != 1:
         raise SkillError("Migration requires an existing schema-v1 catalog")
-    old = manager.state(ctx)
-    old_node = snapshot(ctx.state / "state.json")
+    old = manager.validate_legacy(old)
     plan = CatalogPlan(ctx, "Migrate catalog metadata to schema v2", registry=False)
     plan.guards.append((ctx.state / "state.json", digest(old_node), False))
     data = {"version": 2, "scope": ctx.scope, "state_path": str(ctx.state), "sources": {},

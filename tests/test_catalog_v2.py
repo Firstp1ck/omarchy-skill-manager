@@ -32,6 +32,29 @@ class CatalogSandbox(Sandbox):
 
 
 class CatalogTests(CatalogSandbox):
+    def test_concurrent_preview_cannot_erase_committed_source_ownership(self):
+        other = self.skill(self.home / "other/second", name="second")
+        earlier = catalog.register(self.ctx, [other], ["cursor"], instances=self.select("cursor"))
+        real_validate = catalog.validate
+        committed = {}
+        def interleaved(ctx, data):
+            result = real_validate(ctx, data)
+            if not committed:
+                committed["started"] = True
+                storage.apply(earlier)
+                committed["home"] = snapshot(self.home, links=True)
+                committed["catalog"] = catalog.load(self.ctx)
+            return result
+        with patch.object(catalog, "validate", side_effect=interleaved):
+            stale = catalog.register(self.ctx, [self.source])
+        with self.assertRaisesRegex(SkillError, "changed since preview"):
+            storage.apply(stale)
+        self.assertEqual(snapshot(self.home, links=True), committed["home"])
+        self.assertEqual(catalog.load(self.ctx), committed["catalog"])
+        self.assertEqual([value["name"] for value in committed["catalog"]["sources"].values()], ["second"])
+        self.assertEqual(len(committed["catalog"]["deployments"]), 1)
+        self.assertTrue((self.ctx.target("cursor") / "second").is_symlink())
+
     def test_distinct_same_name_originals_retained_and_aliases_deduplicated(self):
         other = self.skill(self.home / "other/demo")
         alias = self.home / "alias"

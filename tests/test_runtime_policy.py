@@ -115,6 +115,25 @@ class RuntimePolicyTests(CatalogSandbox):
         with self.assertRaisesRegex(SkillError, "no longer valid"):
             self.apply(preview)
 
+    def test_profile_qualification_binds_the_catalog_read_before_a_concurrent_commit(self):
+        other = self.skill(self.home / "other/second", name="second")
+        earlier = catalog.register(self.ctx, [other])
+        real_validate = catalog.validate
+        committed = {}
+        def interleaved(ctx, data):
+            result = real_validate(ctx, data)
+            if not committed:
+                committed["started"] = True
+                storage.apply(earlier)
+                committed["home"] = snapshot(self.home, links=True)
+            return result
+        with patch.object(catalog, "validate", side_effect=interleaved):
+            preview = self.preview()
+        with self.assertRaisesRegex(SkillError, "changed"):
+            self.apply(preview)
+        self.assertEqual(snapshot(self.home, links=True), committed["home"])
+        self.assertEqual({value["name"] for value in catalog.load(self.ctx)["sources"].values()}, {"demo", "second"})
+
     def test_readonly_list_does_not_execute_helper_or_clients(self):
         before = snapshot(self.home, links=True)
         with patch("subprocess.Popen", side_effect=AssertionError("inventory executed a process")):

@@ -15,6 +15,34 @@ class MigrationTests(Sandbox):
         environment = patch.dict(os.environ, {"PATH": ""}, clear=True)
         environment.start(); self.addCleanup(environment.stop)
 
+    def test_migration_guard_and_exact_v1_backup_use_the_same_catalog_read(self):
+        storage.apply(manager.share(self.ctx, [self.source], ["cursor"]))
+        other = self.skill(self.home / "other/second", name="second")
+        earlier = manager.share(self.ctx, [other], ["claude"])
+        real_validate = manager.validate_legacy
+        committed = {}
+        def interleaved(data):
+            result = real_validate(data)
+            if not committed:
+                committed["started"] = True
+                storage.apply(earlier)
+                committed["home"] = snapshot(self.home, links=True)
+                committed["node"] = snapshot(self.ctx.state / "state.json")
+            return result
+        with patch.object(manager, "validate_legacy", side_effect=interleaved):
+            stale = catalog.migrate(self.ctx)
+        with self.assertRaisesRegex(SkillError, "changed since preview"):
+            storage.apply(stale)
+        self.assertEqual(snapshot(self.home, links=True), committed["home"])
+        self.assertEqual(set(manager.state(self.ctx)["skills"]), {"demo", "second"})
+        storage.apply(catalog.migrate(self.ctx))
+        data = catalog.load(self.ctx)
+        self.assertEqual(data["legacy_v1"]["node"], committed["node"])
+        self.assertEqual(data["legacy_v1"]["data"], json.loads(node_bytes(committed["node"])))
+        self.assertEqual({value["name"] for value in data["sources"].values()}, {"demo", "second"})
+        self.assertEqual(len(data["deployments"]), 2)
+
+
     def test_fresh_initialization_explicit_read_only_and_stale_state_guard(self):
         before = snapshot(self.home)
         listing = manager.inventory(self.ctx)

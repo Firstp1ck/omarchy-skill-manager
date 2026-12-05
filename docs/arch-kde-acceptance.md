@@ -45,3 +45,8 @@ Pi invocation used its real TUI and extension with a deterministic guest-loopbac
 Native enforcement is directly observed here for Pi TUI and Gemini listing; Codex app-server supplies native listing/source-path evidence. Claude, OMP, OpenCode and other installed clients do not gain fresh-session invocation verification from links or unit tests. ChatGPT requires account login; no account skill operations were attempted. Claude Desktop has no verified supported Arch installation in this run. Gemini consumer apps have no qualified integration.
 
 OMP new-name runtime selection remains blocked without supported host-admitted catalog readback. T3 saved/applied policy, extension ordering and independent launcher/store isolation remain unverified. Cursor/Antigravity strict independent deny, app/account synchronization, GNOME, native Xorg and actual Omarchy lifecycle remain open gates. Earlier isolated Xwayland samples do not satisfy native Xorg acceptance. The plan stays under `plans/planned/` while these gates remain open.
+
+
+## Post-acceptance council correction
+
+The journeys and exact guest package results above describe `ce5775e`. Final Astra R1 then reproduced a concurrent catalog read/guard race that can erase committed ownership or create invalid migration metadata. That finding blocks accepting the candidate. The correction binds decoded data, retained migration bytes and approval guards to one file snapshot, including catalog-dependent runtime qualification. Three cooperating-writer regressions pass and fail against the prior code. Updated full-suite/package evidence and the bounded final review are pending; earlier GUI evidence is not presented as verification of this correction.

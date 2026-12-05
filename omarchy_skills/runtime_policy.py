@@ -14,7 +14,7 @@ import shutil
 import stat
 
 from . import activation, catalog, environments as envs, native_qualification, runtime_transactions as tx, storage
-from .common import SkillError, node_bytes, read_bytes, snapshot
+from .common import SkillError, digest, node_bytes, read_bytes, snapshot
 from .runtime_profiles import MAX_BYTES, Profile, RuntimeBridge
 
 EXTENSION = "@firstpick/pi-extension-setup-skills"
@@ -175,8 +175,8 @@ class ProfilePlan(storage.Plan):
 def _instances(ctx):
     if catalog.schema(ctx) != 2:
         raise ProfileBlocked("Initialize or migrate the source catalog explicitly before editing runtime profiles")
-    data = catalog.load(ctx)
-    return data, tuple(catalog.spec_from_dict(value) for value in data["instances"].values())
+    node, data = catalog.read(ctx)
+    return node, data, tuple(catalog.spec_from_dict(value) for value in data["instances"].values())
 
 
 def _shape(ctx, environment, environ):
@@ -443,8 +443,9 @@ def _names(plan, data, contexts):
 
 
 def _qualify(ctx, ids, selected_profile):
-    data, instances = _instances(ctx)
+    catalog_node, data, instances = _instances(ctx)
     plan = ProfilePlan(ctx, instances, os.environ)
+    plan.guards.append((ctx.state / "state.json", digest(catalog_node), False))
     plan.text(ctx.state / "state.json")
     consumers = _consumers(plan)
     wanted = {item["environmentId"] for item in consumers}
