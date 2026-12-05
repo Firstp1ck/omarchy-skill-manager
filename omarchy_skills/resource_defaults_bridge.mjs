@@ -238,7 +238,10 @@ async function main(request) {
     const before = state.observation.field;
     const after = field(next, p);
     if (!equal(after.value, desired) || (desired !== null && (!after.profile_present || !after.present))) fail('unrepresentable-selection');
-    if (!equal(before, after)) checkProjectedStore(state, next, utility);
+    if (!equal(before, after)) {
+      checkProjectedStore(state, state.normalized, utility);
+      checkProjectedStore(state, next, utility);
+    }
     const prerequisites = [];
     if (!state.observation.route.exists) prerequisites.push('existing-store-required');
     if (p.scope === 'global' && !before.present) prerequisites.push('canonical-global-field-required');
@@ -289,6 +292,7 @@ async function main(request) {
     const next = candidate(current, p, desired.value, utility);
     assertRemovalSafe(current, p, next);
     if (!equal(field(next, p), desired)) fail('unrepresentable-restoration');
+    if (!restoring) checkProjectedStore(locked, current, utility);
     checkProjectedStore(locked, next, utility);
     writing = true;
     changed = true;

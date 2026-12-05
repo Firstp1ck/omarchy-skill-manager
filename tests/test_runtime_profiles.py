@@ -389,6 +389,59 @@ await u.updateResourceDefaults(async current => {
         self.rejected("projected-store-limit", self.bridge.apply, mutation)
         self.assertEqual(self.store.read_bytes(), before)
 
+    def test_shrinking_selection_refuses_when_restoration_would_exceed_limit(self):
+        raw = defaults()
+        raw["resourceDefaults"]["skills"]["enabledSkills"] = [
+            "name-" + str(i) + "x" * 240 for i in range(100)]
+        raw["unrelated"] = [0] * 35000
+        self.store.write_text(json.dumps(raw, separators=(",", ":")))
+        before, identity = self.store.read_bytes(), self.store.stat().st_ino
+        self.rejected("projected-store-limit", self.prepare, [], allow_name_removal=True)
+        self.assertEqual((self.store.read_bytes(), self.store.stat().st_ino), (before, identity))
+        del raw["unrelated"]
+        self.write(raw)
+        mutation = self.prepare([], allow_name_removal=True)
+        raw["unrelated"] = [0] * 35000
+        self.store.write_text(json.dumps(raw, separators=(",", ":")))
+        before, identity = self.store.read_bytes(), self.store.stat().st_ino
+        self.rejected("projected-store-limit", self.bridge.apply, mutation)
+        self.assertEqual((self.store.read_bytes(), self.store.stat().st_ino), (before, identity))
+
+    def test_exact_writer_size_limit_remains_compensatable(self):
+        raw = defaults()
+        raw["resourceDefaults"]["skills"]["enabledSkills"] = []
+        raw["padding"] = ""
+        projected = copy.deepcopy(raw)
+        projected["resourceDefaults"]["skills"]["enabledSkills"] = ["A"]
+        raw["padding"] = "x" * (262144 - len((json.dumps(projected, indent=2) + "\n").encode()))
+        self.store.write_text(json.dumps(raw, separators=(",", ":")))
+        mutation = self.prepare(["A"])
+        self.bridge.apply(mutation)
+        self.assertEqual(self.store.stat().st_size, 262144)
+        self.bridge.compensate(mutation)
+        self.assertEqual(self.raw(), raw)
+
+    def test_queued_shrinking_save_checks_fresh_restoration_size(self):
+        raw = defaults()
+        raw["resourceDefaults"]["skills"]["enabledSkills"] = [
+            "name-" + str(i) + "x" * 240 for i in range(100)]
+        self.write(raw)
+        mutation = self.prepare([], allow_name_removal=True)
+        holder = self.holder(delay=500)
+        with ThreadPoolExecutor(1) as executor:
+            future = executor.submit(self.bridge.apply, mutation)
+            deadline = time.monotonic() + 2
+            lock = Path(str(self.store) + ".lock")
+            while len(list(lock.glob("*.json"))) < 2 and time.monotonic() < deadline:
+                time.sleep(0.01)
+            self.assertGreaterEqual(len(list(lock.glob("*.json"))), 2)
+            raw["unrelated"] = [0] * 35000
+            self.store.write_text(json.dumps(raw, separators=(",", ":")))
+            before, identity = self.store.read_bytes(), self.store.stat().st_ino
+            self.rejected("projected-store-limit", future.result, timeout=4)
+        self.finish_holder(holder)
+        self.assertEqual((self.store.read_bytes(), self.store.stat().st_ino), (before, identity))
+
     def test_model_profile_capacity_refuses_new_selection_but_allows_existing(self):
         raw = defaults()
         raw["resourceDefaults"]["modelProfiles"] = [
