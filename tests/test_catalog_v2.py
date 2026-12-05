@@ -271,6 +271,54 @@ class CatalogTests(CatalogSandbox):
             catalog.forget(self.ctx, [source_id])
         self.assertEqual((adapter / "user.txt").read_text(), "preserve")
 
+    def test_retirement_preserves_borrowed_adapter_child_routes(self):
+        folder = self.home / "standalone"; folder.mkdir()
+        original = folder / "instructions.md"
+        original.write_bytes((self.source / "SKILL.md").read_bytes())
+        resource = folder / "resource.txt"; resource.write_text("borrowed resource")
+        source_id = self.register([original], ["cursor"])[0]
+        adapter = self.ctx.state / "adapters" / source_id
+        storage.apply(catalog.detach(self.ctx, [source_id], ["cursor"]))
+        borrowed = self.ctx.target("claude") / "borrowed"
+        borrowed.mkdir(parents=True)
+        alias = self.home / "adapter-alias"
+        alias.symlink_to(adapter, target_is_directory=True)
+        for child, target in (("SKILL.md", adapter / "SKILL.md"),
+                              ("resource.txt", adapter / "resource.txt"),
+                              ("aliased.md", alias / "SKILL.md")):
+            with self.subTest(child=child, target=target):
+                link = borrowed / child
+                link.symlink_to(os.path.relpath(target, borrowed))
+                before = snapshot(self.home, links=True)
+                expected = link.read_bytes()
+                with self.assertRaisesRegex(SkillError, "Borrowed adapter dependency"):
+                    catalog.forget(self.ctx, [source_id])
+                self.assertEqual(snapshot(self.home, links=True), before)
+                self.assertEqual(link.read_bytes(), expected)
+                self.assertTrue(adapter.is_dir())
+                link.unlink()
+
+    def test_retirement_guards_intermediate_borrowed_link_routes(self):
+        folder = self.home / "standalone"; folder.mkdir()
+        original = folder / "instructions.md"
+        original.write_bytes((self.source / "SKILL.md").read_bytes())
+        source_id = self.register([original], ["cursor"])[0]
+        adapter = self.ctx.state / "adapters" / source_id
+        storage.apply(catalog.detach(self.ctx, [source_id], ["cursor"]))
+        alias = self.home / "outside-alias"
+        alias.symlink_to(original)
+        borrowed = self.ctx.target("claude") / "borrowed/SKILL.md"
+        borrowed.parent.mkdir(parents=True)
+        borrowed.symlink_to(alias)
+        plan = catalog.forget(self.ctx, [source_id])
+        alias.unlink(); alias.symlink_to(adapter / "SKILL.md")
+        self.assertEqual(borrowed.read_bytes(), original.read_bytes())
+        before = snapshot(self.home, links=True)
+        with self.assertRaises(SkillError):
+            storage.apply(plan)
+        self.assertEqual(snapshot(self.home, links=True), before)
+        self.assertTrue(adapter.is_dir())
+
     def test_logical_source_alias_and_owned_entry_preview_are_exactly_guarded(self):
         alias = self.home / "original-alias"
         alias.symlink_to(self.source, target_is_directory=True)

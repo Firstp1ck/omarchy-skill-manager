@@ -772,8 +772,7 @@ def _adapter_dependencies(plan, adapter):
         if count > 10000 or depth > 32:
             raise SkillError("Adapter dependency scan incomplete; use narrower configured roots before retirement")
         if path.is_symlink():
-            if path.resolve(strict=False) == adapter:
-                raise SkillError(f"Borrowed adapter dependency must be removed by its owner first: {path}")
+            _adapter_dependency_route(plan, path, adapter)
             return
         if not path.is_dir() or path in visited:
             return
@@ -789,12 +788,44 @@ def _adapter_dependencies(plan, adapter):
                 if candidate.evidence.error:
                     raise SkillError("Adapter dependency inventory is incomplete")
                 # Resolve directory-root aliases but never traverse skill/resource links.
+                _adapter_dependency_route(plan, candidate.evidence.path, adapter)
                 visit(candidate.evidence.path.resolve(strict=False))
     except (OSError, RuntimeError) as exc:
         raise SkillError(f"Cannot establish adapter dependency safety: {exc}") from exc
     # A new dependency under an inspected directory invalidates this preview.
     for directory in visited:
         plan.dependency_guards = getattr(plan, "dependency_guards", []) + [(directory, _dependency_entries(directory))]
+
+
+def _adapter_dependency_route(plan, path, adapter):
+    # Full resolution hides adapter children because their own links point back
+    # to the original. Inspect each route component before following that link.
+    pending = list(path.parts[1:])
+    current = Path(path.anchor)
+    hops = 0
+    captured = getattr(plan, "dependency_route_paths", set())
+    plan.dependency_route_paths = captured
+    if not hasattr(plan, "entry_guards"):
+        plan.entry_guards = []
+    for _ in range(512):
+        if not pending:
+            return
+        part, *pending = pending
+        current = current.parent if part == ".." else current / part
+        if current == adapter or current.is_relative_to(adapter):
+            raise SkillError(f"Borrowed adapter dependency must be removed by its owner first: {path}")
+        if current not in captured:
+            plan.entry_guards.append((current, entry_identity(current)))
+            captured.add(current)
+        if current.is_symlink():
+            hops += 1
+            if hops > 40:
+                break
+            _guard_entry(plan, current)
+            target = Path(os.readlink(current))
+            current = Path(target.anchor) if target.is_absolute() else current.parent
+            pending = list(target.parts[1:] if target.is_absolute() else target.parts) + pending
+    raise SkillError(f"Adapter dependency route exceeds the inspection bound: {path}")
 
 
 def _dependency_entries(directory):

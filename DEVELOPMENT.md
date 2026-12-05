@@ -31,7 +31,7 @@ The current staged Arch implementation uses Sol workers and Sol reviews. Tests a
 
 ## Catalog and source identity
 
-The GUI uses [schema v2](docs/catalog-v2.md). Listing and previews leave an absent or v1 store unchanged. Users approve initialization or metadata-only migration before source-ID operations. Migration retains exact v1 metadata, links, protected legacy copies, adapter paths and whole-file policy records.
+The GUI uses schema v2, documented in the contributor checkout at `docs/catalog-v2.md`. Listing and previews leave an absent or v1 store unchanged. Users approve initialization or metadata-only migration before source-ID operations. Migration retains exact v1 metadata, links, protected legacy copies, adapter paths and whole-file policy records.
 
 A source ID identifies an original independently of its declared name. Distinct same-name originals remain separate catalog records. A physical deployment has one owner and can serve several environment bindings. Selective detach removes a managed link only after its last binding detaches. Equivalent existing entries stay borrowed and unowned. Catalog retirement never deletes an original.
 
