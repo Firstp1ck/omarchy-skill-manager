@@ -30,13 +30,19 @@ round-one findings and fix regressions. No nested delegation.
    explicitly accept/reject/defer each. Fix blockers and request only one bounded
    second review per seat if needed. Unresolved blockers prevent publication.
 4. Run final required local checks, build and inspect the package, merge/push the
-   reviewed branch to main without losing the pinned commit. Preserve the
+   reviewed branch to main with `git merge --ff-only`, never squash. Preserve the
    permanent plugin ID, data paths, original skills and recovery records.
-5. Point AUR metadata to the public reviewed source, regenerate version/hash and
-   `.SRCINFO`, validate a public-source build, then publish the AUR Git repository.
-6. File the current marketplace existing-listing issue with the final public SHA
-   and repository-identity migration request. Preserve ID/history; never claim
-   older marketplace approval covers new code. Verify returned issue/public URLs.
+5. Derive the AUR commit pin, revision count, checksum and README from the final
+   pushed main HEAD, regenerate `.SRCINFO`, validate a clean public-source build,
+   then push the AUR Git repository's `master` branch. Check that package versions
+   increase relative to the earlier local candidates.
+6. File a plain maintainer issue requesting guarded repository migration, with
+   the final public main SHA ready for subsequent verification. Its title must
+   not start with `[Verify]:` or `[Plugin]:`. Preserve ID/history; never claim
+   older marketplace approval covers new code. Verify the returned issue URL.
+   Only after the marketplace registry records the migrated repository may the
+   separate `[Verify]: SyncAgentSkills update` form be filed. That maintainer
+   migration is an external prerequisite, not an automation gate to bypass.
 
 ## Status
 
@@ -46,7 +52,29 @@ separate unsupported-environment gap, not a passing claim. The native run found
 and corrected an unqualified Color collision; actual runtime readback verifies
 the narrow screen-name metadata warning. See `docs/omarchy-runtime-smoke.md`.
 
-Existing candidate passed 652 tests and Sol rename review. A fresh 653-test host
-run is active for the runtime/lint changes. AUR SSH authentication works. Public
-main is still the old snapshot. Astra/Neon final reviews and publication remain
-pending; no external mutations have occurred.
+The current candidate passed 653 host checks in 159.288s with zero skips. The
+Python 3.11 core CI profile also passed in 40.822s; 186 GUI/trusted-package checks
+were skipped in that minimal profile and are covered by the full host run.
+Native lint, plugin validation, compilation and source assembly pass.
+
+Astra R1: accepted, 9/10, no findings; 62 focused checks plus an independent
+original-v1-writer migration/shared-binding/process-death/recovery/downgrade
+probe passed. No Astra second round is needed.
+
+Neon R1: 8.5/10. Parent dispositions after inspecting the live routing/identity
+code and package merge/version behavior:
+
+- F1 accepted: the planned combined verification/migration issue would hit the
+  identity mismatch gate. File a plain migration issue first; leave exact-commit
+  verification pending the maintainer's registry migration.
+- F2 accepted as an operational publication gate: preserve history through a
+  fast-forward, derive all AUR metadata from final main HEAD and publish `master`.
+  A pending source pin is not proof of public retrieval or package build success.
+- F3 deferred: empty/relative XDG environment values resolve incorrectly in the
+  original public writer too. Changing state-path resolution during this rename
+  needs its own compatibility/retained-data decision; no new regression was
+  demonstrated. Existing absolute XDG/project paths pass the review probes.
+
+The source corrections for F1/F2 are documentation/sequence only. Neon R2 is
+limited to those fixes and regressions. AUR SSH authentication works; public main
+is still the old snapshot. No merge, publication or issue filing has occurred.

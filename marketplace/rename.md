@@ -39,6 +39,12 @@ catalog, Explorer and preview tree. A fresh plan must be produced against the
 maintainer's current checkout and observations. Do not hand-edit a repository URL
 or invent a migration record that bypasses those checks.
 
+Use a plain maintainer issue, such as **Migrate the existing SyncAgentSkills
+repository listing**. Do not prefix its title with `[Verify]:` or `[Plugin]:`:
+those prefixes trigger snapshot automation that rejects the new URL until the
+registry's repository identity has been migrated. Include the intended new
+public commit as context; this issue does not itself request automated promotion.
+
 Suggested maintainer request text, for review before posting:
 
 > Please migrate the existing `firstpick.skill-manager` listing from
