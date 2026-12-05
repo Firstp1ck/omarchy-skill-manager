@@ -8,7 +8,7 @@ ColumnLayout {
     required property var host
     readonly property var theme: host.theme
     readonly property var compatibilityNotes: host.preview ? (host.preview.compatibilityWarnings || []) : []
-    readonly property var activation: host.preview ? (host.preview.activation || null) : null
+    readonly property var activation: host.previewOperation === "native-activation" && host.preview && typeof host.preview.activation === "object" ? host.preview.activation : null
     readonly property var nativeCells: activation ? (activation.cells || []) : []
     readonly property int nativePageSize: 25
     readonly property var nativePage: nativeCells.slice(host.nativeReviewPage * nativePageSize, (host.nativeReviewPage + 1) * nativePageSize)
@@ -55,6 +55,7 @@ ColumnLayout {
             }
             RuntimeRecoveryReview { width: parent.width; host: view.host; scrollView: previewScroll; visible: view.host.previewOperation === "runtime-recovery" }
             Column {
+                objectName: "nativePreviewReview"
                 width: parent.width
                 spacing: view.theme.space(8)
                 visible: !!view.activation

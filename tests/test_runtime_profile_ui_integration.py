@@ -98,6 +98,7 @@ class RuntimeProfileRealUITests(unittest.TestCase):
         self.assertTrue(content.property("canApprovePreview"))
         self.assertEqual(self.js("workspace.preview.changes"), [])
         self.assertTrue(self.js("workspace.preview.externalChange && workspace.preview.requiresApproval && workspace.preview.ready"))
+        self.assertFalse(self.item(window, "nativePreviewReview").isVisible())
         return content.property("token")
 
     def lost_save(self):
@@ -308,6 +309,7 @@ class RuntimeProfileRealUITests(unittest.TestCase):
         self.assertTrue(content.property("canApprovePreview"), content.property("message"))
         self.assertEqual(self.js("workspace.preview.changes"), [])
         self.assertTrue(self.js("workspace.runtimeRecovery.compensationRequired"))
+        self.assertFalse(self.item(window, "nativePreviewReview").isVisible())
         self.screenshots(window, content, "real-zero-file-recovery", scroll="previewScroll")
         evidence = Path(self.js("workspace.runtimeRecovery.evidencePath"))
         self.assertFalse(evidence.exists())
@@ -376,6 +378,7 @@ class RuntimeProfileRealUITests(unittest.TestCase):
         self.wait(lambda: not backend.busy)
         self.assertTrue(self.js("!!workspace.preview"), content.property("message"))
         self.assertEqual(self.js("workspace.runtimeRecovery.requiredDispositions"), [])
+        self.assertFalse(self.item(window, "nativePreviewReview").isVisible())
         self.assertTrue(content.property("canApprovePreview"), content.property("message"))
         self.screenshots(window, content, "real-resumed-recovery", scroll="previewScroll")
         self.screenshots(window, content, "real-resumed-paths", "preserveRuntime-" + str(conflict), scroll="previewScroll")
