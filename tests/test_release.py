@@ -129,12 +129,19 @@ class ReleaseTests(unittest.TestCase):
             (root / "bin/skill-manager").write_text("# duplicate legacy launcher\n")
             self.assertIn("Release contains a duplicate legacy asset: bin/skill-manager", release.check(root)["errors"])
 
-    def test_submission_is_unapproved_draft(self):
+    def test_existing_listing_update_is_unapproved_draft(self):
         text = (ROOT / "marketplace/submission.md").read_text()
-        self.assertEqual(text.count("- [ ]"), 5)
+        self.assertEqual(text.count("- [ ]"), 1)
         self.assertNotIn("- [x]", text)
         headings = [line for line in text.splitlines() if line.startswith("### ")]
-        self.assertEqual(headings, ["### Repository URL", "### Category", "### Tags", "### Suggest a missing tag", "### Maintainer notes", "### Submission checklist"])
+        self.assertEqual(headings, ["### Verification action", "### Plugin ID", "### Repository URL",
+                                   "### Target commit", "### Verification acknowledgment",
+                                   "### Standard installation acknowledgment"])
+        self.assertIn("\nVerify and publish a newer upstream commit\n", text)
+        self.assertIn("\nfirstpick.skill-manager\n", text)
+        self.assertIn("\nhttps://github.com/Firstp1ck/sync-agent-skills\n", text)
+        self.assertIn("REPLACE_WITH_FULL_40_CHARACTER_PUBLIC_DEFAULT_BRANCH_HEAD_SHA", text)
+        self.assertIn("- [ ] I understand that only the exact target commit can become a verified marketplace snapshot and that verification is not a security audit.", text)
 
 
 if __name__ == "__main__":

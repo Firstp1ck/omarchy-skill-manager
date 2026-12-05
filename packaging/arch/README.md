@@ -7,7 +7,7 @@ Optional Pi/OMP saved-profile integration requires Node and an independently qua
 1. Run the repository tests and `python3 scripts/release.py` on the intended source tree.
 2. Run `python3 scripts/release.py --build --output /absolute/path/to/package-build`. Choose a new output directory.
 3. Copy `packaging/arch/PKGBUILD` beside the generated `sync-agent-skills-0.5.3.tar.gz` and its `.sha256` file.
-4. In that directory, run `sha256sum --check sync-agent-skills-0.5.3.tar.gz.sha256`, then `makepkg --cleanbuild`. Dependencies must already be installed. This builds and tests a local package without installing it.
+4. In that directory, run `sha256sum --check sync-agent-skills-0.5.3.tar.gz.sha256`, then `makepkg --syncdeps --cleanbuild`. With `base-devel` already installed, `--syncdeps` asks Pacman to install missing runtime, build and test dependencies. It does not install optional dependencies. This builds and tests the application package without installing it.
 5. Review and install the resulting package yourself, then open **SyncAgentSkills** from the application menu or run `sync-agent-skills`.
 
 The recipe uses `SKIP` for makepkg's checksum field because the archive is generated locally from the reviewed tree. Verify the source builder's checksum before building. A published package must replace this with the exact reviewed release SHA-256; this recipe is not a published repository package. Checks use a private temporary directory beneath the build tree because the runtime helper refuses shared writable ancestors such as `/tmp`.

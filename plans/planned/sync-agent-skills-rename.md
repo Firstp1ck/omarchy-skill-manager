@@ -69,7 +69,13 @@ limited to accepted findings and regressions.
 
 ## Status
 
-Planning complete; implementation pending. Current marketplace source, listing
-SHA and current submission/verification form were inspected read-only through
-the GitHub connector. The repository slug `sync-agent-skills` was confirmed by
-the owner in this conversation.
+Runtime and packaging rename integrated as `8f6d5cc`; current documentation and
+marketplace drafts are prepared. The repository slug `sync-agent-skills` resolves
+to the same immutable GitHub repository identity. Existing state paths and plugin
+ID are unchanged. The new title was checked offscreen at normal/narrow sizes in
+both themes; the root preview now shows the actual renamed desktop app.
+
+Focused desktop packaging and release checks pass. Parent full package build,
+final AUR source pin and fresh Sol review remain pending. The marketplace update
+draft uses the existing-listing form with an unchecked acknowledgment and target
+placeholder. No upstream or marketplace changes have been published.
