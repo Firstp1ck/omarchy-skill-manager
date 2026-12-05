@@ -1,6 +1,6 @@
 # Skill Manager on Arch and across agent environments
 
-Status: original plan agreed after three rounds; runtime-policy amendment agreed after two follow-up rounds. Implementation has not started.
+Status: implementation in progress; original plan agreed after three rounds and runtime-policy amendment agreed after two follow-up rounds.
 Date: 2026-12-05.
 Baseline: v0.5.3, commit `5eb8a66`.
 Planning branch: `plan/arch-multi-environment-skills`.
@@ -11,7 +11,23 @@ Run Skill Manager as an ordinary desktop application on Arch Linux, while retain
 
 The full requested outcome also includes ChatGPT, Claude app, Google apps and independent T3 Code controls. These remain explicit requirements. They cannot be declared complete through filesystem linking alone. Cloud/account integrations and independently controlled clients sharing configuration need supported product interfaces. The capability gates below determine which combinations can ship; unsupported combinations remain visible as gaps.
 
-This task produces a plan. Implementation, client configuration changes, package installation, publication and releases are separate work.
+Implementation is authorized as of 2026-12-05. Live client configuration changes, global package installation, publication and releases remain separate actions.
+
+## Implementation progress and shared contract
+
+Integration owner: the parent session. Destination branch: `feat/arch-multi-environment-skills`, based on planning commit `2ff08f6`. Implementation and wave reviews use GPT Sol as requested; final independent review uses GPT-6 Astra and Gemini 4 Neon. Workers use isolated T3-managed worktrees and commit their changes; only the integration owner updates this plan and integrates worker commits. No push or publication is part of the current implementation request.
+
+| Wave | Requirements and acceptance cases | State and evidence |
+| --- | --- | --- |
+| 0. Capability registry | Explicit environment identities, detection, roots, scopes, versions/modes and unsupported-operation reasons; AC5, 9–11, 14–17. | Starting. Preserve v1's five mutation IDs until schema migration is implemented; registry presence alone grants no write capability. |
+| 1. Portable desktop | Shared Qt Quick content, injected theme/transport, standalone GUI launcher/resources and Arch packaging; AC1 and existing UI regressions. | Starting independently against the existing private bridge protocol. No schema or activation changes in this wave. |
+| 2. Catalog and recovery | Schema v2, source IDs, physical bindings, read-only v1/pending inventory, migration/reconciliation/downgrade and retirement; AC2, 6–8, 12–13. | Pending registry contract and review. |
+| 3. Selective activation | Native controls, explicit runtime-profile bridge, scopes/collisions/consumer preflight, entry ownership and compensation; AC3–5, 11–17. | Pending catalog/transaction contract. Unsupported combinations must fail without writes. |
+| 4. Matrix and maintenance UI | Selection/bulk controls, state distinctions, profile edits, migration/recovery/downgrade/retirement flows; AC1, 7, 10–17. | Pending backend protocol. |
+| 5. Delivery verification | Final local checks, isolated client/desktop evidence, documentation and final Astra/Neon review; AC1–17. | Pending implementation. Missing external APIs and unavailable clients remain explicit evidence gaps, not passing checks. |
+| 6. Account integrations | Supported account/app interfaces or explicit exports; AC10. | Capability-gated. Never invent account sync from local links or edit private client databases. |
+
+Built contract: application behavior is still v0.5.3. No new registry, schema, runtime policy or GUI code has been integrated. All source protection, approval-token, physical-path guard and legacy recovery invariants remain mandatory. This section is updated after each integration and is the handoff summary for later workers.
 
 ## What exists today
 
