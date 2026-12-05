@@ -706,16 +706,26 @@ def inventory(ctx, extra=None, *, instances=(), environ=None):
         # Keep the old presentation shape while exposing the migration boundary.
         legacy = manager._legacy_inventory(ctx, extra)
         discovered.update(library=legacy["library"], policy_operations=legacy["policy_operations"])
+        legacy_by_path = {}
+        for old_row in legacy["skills"]:
+            legacy_by_path.setdefault(Path(old_row["path"]).resolve(strict=False), old_row)
         for row in discovered["skills"]:
-            for old_row in legacy["skills"]:
-                if Path(row["path"]).resolve(strict=False) == Path(old_row["path"]).resolve(strict=False):
-                    for key in ("linked_targets", "link_issues", "link_integrity"):
-                        row[key] = old_row[key]
-                    row["warnings"] = list(dict.fromkeys([*row["warnings"], *old_row["warnings"]]))
-                    break
+            old_row = legacy_by_path.get(Path(row["path"]).resolve(strict=False))
+            if old_row is not None:
+                for key in ("linked_targets", "link_issues", "link_integrity"):
+                    row[key] = old_row[key]
+                row["warnings"] = list(dict.fromkeys([*row["warnings"], *old_row["warnings"]]))
         return discovered
     discovered["bindings"] = [{"id": key, **value} for key, value in data["bindings"].items()]
     discovered["deployments"] = [{"id": key, **value} for key, value in data["deployments"].items()]
+    discovered_directories, discovered_files = {}, {}
+    for item in discovered["skills"]:
+        try:
+            path = Path(item["path"])
+            discovered_directories.setdefault(str(path.parent.resolve(strict=True)), []).append(item)
+            discovered_files.setdefault(str(path.resolve(strict=True)), []).append(item)
+        except (OSError, RuntimeError, ValueError):
+            pass
     for source_id, record in data["sources"].items():
         warnings, issues, linked_targets = [], {}, []
         status, description = "legacy copy" if record["kind"] == "legacy-copy" else "retained", ""
@@ -759,14 +769,9 @@ def inventory(ctx, extra=None, *, instances=(), environ=None):
                "linked_targets": sorted(set(linked_targets)), "link_issues": issues, "link_integrity": status,
                "bindings": bindings, "runtime_status": "not verified", "exposure": "unverified"}
         discovered["library"].append(row)
-        for item in discovered["skills"]:
-            try:
-                path = Path(item["path"])
-                canonical = str(path.parent.resolve(strict=True) if record["kind"] == "directory" else path.resolve(strict=True))
-                if canonical == record["canonical"]:
-                    item.update(source_id=source_id, linked_targets=row["linked_targets"], link_issues=issues, link_integrity=status)
-            except (OSError, RuntimeError, ValueError):
-                pass
+        candidates = discovered_directories if record["kind"] == "directory" else discovered_files
+        for item in candidates.get(record["canonical"], []):
+            item.update(source_id=source_id, linked_targets=row["linked_targets"], link_issues=issues, link_integrity=status)
     discovered["policy_operations"] = [{"id": value["id"], "tool": value["tool"], "names": value["names"], "legacy": True} for value in data["legacy_policies"]]
     return discovered
 
