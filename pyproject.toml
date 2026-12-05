@@ -27,7 +27,7 @@ Issues = "https://github.com/Firstp1ck/omarchy-skill-manager/issues"
 include = ["omarchy_skills*"]
 
 [tool.setuptools.package-data]
-omarchy_skills = ["qml/*.qml", "qml/*.svg"]
+omarchy_skills = ["qml/*.qml", "qml/*.svg", "*.mjs"]
 
 [tool.setuptools.data-files]
 "share/applications" = ["packaging/skill-manager.desktop"]
