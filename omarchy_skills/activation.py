@@ -429,7 +429,11 @@ def _sources(plan, environment):
                 result.append({"name": source.name, "canonical": str(source.directory), "kind": "directory", "path": str(path / "SKILL.md"), "physical": str(source.file.resolve(strict=True))})
                 return
             if path.is_file():
-                if path.suffix == ".md" and environment.spec.client in (envs.Client.PI, envs.Client.OMP):
+                # Pi admits standalone Markdown only directly under a discovery
+                # root; nested directories contribute declared SKILL.md roots.
+                standalone = (environment.spec.client is envs.Client.PI and depth == 1
+                              or environment.spec.client is envs.Client.OMP)
+                if path.suffix == ".md" and standalone:
                     source = inspect_source(path)
                     catalog.manager._guard_source(plan, source)
                     result.append({"name": source.name, "canonical": str(source.file.resolve(strict=True)), "kind": "standalone", "path": str(path), "physical": str(source.file.resolve(strict=True))})
