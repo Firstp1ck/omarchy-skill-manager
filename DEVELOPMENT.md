@@ -18,7 +18,7 @@ The current staged Arch implementation uses Sol workers and Sol reviews. Tests a
 | paths.py | Native directory-root resolution, scope/owner checks and retarget guards |
 | skills.py | Separate safe imported-name validation from portable authoring conventions; source inspection, compatibility warnings and local discovery |
 | codex_plugins.py | Bounded, read-only resolution of enabled local Codex plugin manifests and declared skill roots |
-| storage.py | Explicit link-aware changes, entry identity checks, locks, journaling, rollback and recovery |
+| storage.py / maintenance.py | Link-aware transactions, locks, bounded journal validation, explicit conflict reconciliation, retained evidence and constrained downgrade |
 | catalog.py / manager.py | Schema-v2 source IDs, physical deployments and bindings; retained v1 maintenance and inventory |
 | policy.py / jsonc.py | Conservative native restriction settings and exact restoration |
 | gui.py | Bounded private stdio protocol and exact-plan approval tokens |
@@ -39,7 +39,7 @@ New standalone Markdown adapters use `adapters/<source_id>/` and contain symlink
 
 Source edits propagate through existing links. Recheck validates sources and repairs attached bindings, leaving deliberately detached bindings alone. Missing or renamed sources remain visible, and unchanged owned links can still be detached. Link health does not prove that a client loads the selected source or that a native restriction is effective.
 
-Legacy copies remain protected. Dedicated cleanup and policy restoration retain their old guards. Conflict reconciliation and guarded downgrade are separate pending maintenance work. Native activation and runtime-profile changes are not yet exposed by the catalog protocol.
+Legacy copies remain protected. Dedicated cleanup and policy restoration retain their old guards. The maintenance backend supports explicit conflict reconciliation and constrained downgrade to retained v1 state, documented at `docs/maintenance.md`. Its shared UI is still being implemented. Native activation and runtime-profile changes are not yet exposed by the catalog protocol.
 
 ## Snapshot and transaction safety
 
