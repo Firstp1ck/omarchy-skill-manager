@@ -236,19 +236,28 @@ await u.updateResourceDefaults(async current => {
         self.finish_holder(holder)
 
     def test_timeout_after_actual_utility_write_is_unknown_and_recoverable(self):
-        # Fault injection delays only the real utility's return after rename.
-        # Its original lock, updater and atomic writer still run unchanged.
+        # Keep the real lock, updater and atomic writer. Slow pre-rename work
+        # deliberately exceeds 400ms; the timeout must target the later rename.
         copied = self.base / "delayed-utility"
         shutil.copytree(self.package, copied, ignore=shutil.ignore_patterns("node_modules", ".git"))
         entry = copied / "src/resource-management.mjs"
         source = entry.read_text()
         needle = "  await rename(temporaryFile, storageFile);"
         self.assertEqual(source.count(needle), 1)
-        entry.write_text(source.replace(needle, needle + "\n  await delay(2000);"))
+        committed = self.base / "committed"
+        entry.write_text(source.replace(needle, "  await delay(600);\n" + needle + "\n  await mkdir(" + json.dumps(str(committed)) + ", {recursive: true, mode: 0o700});\n  await delay(2000);"))
         impatient = RuntimeBridge(NODE, copied, timeout=0.4)
         mutation = impatient.prepare(self.store, Profile("global"), ["written"], allow_name_removal=True)
-        with self.assertRaises(RuntimeProfileError) as error:
+        real_clock = time.monotonic
+        started = real_clock()
+        def timeout_after_commit():
+            # Trigger the deadline at the injected boundary, independently of
+            # Node startup/disk speed; a missing marker still fails within 10s.
+            return started + 1 if committed.exists() or real_clock() - started > 10 else started
+        with patch("omarchy_skills.runtime_profiles.time.monotonic", side_effect=timeout_after_commit), self.assertRaises(RuntimeProfileError) as error:
             impatient.apply(mutation)
+        self.assertTrue(committed.exists(), "fault injection never reached the actual rename")
+        self.assertEqual(error.exception.reason, "subprocess-timeout")
         self.assertEqual(error.exception.outcome, "unknown")
         self.assertEqual(self.raw()["resourceDefaults"]["skills"]["enabledSkills"], ["written"])
         recovered = RuntimeBridge(NODE, copied)
