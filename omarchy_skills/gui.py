@@ -10,7 +10,7 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-from . import manager, policy
+from . import catalog, manager, policy
 from .common import Context, SkillError, TOOLS, clean
 from .skills import inspect_source, validate
 from .storage import apply, recover, recovery_plan
@@ -113,7 +113,11 @@ class Bridge:
         ctx = self.context(request)
         if action == "list":
             sources = [self.path(item) for item in strings(request.get("sources", []), "sources", limit=32)]
-            data = manager.inventory(ctx, sources)
+            raw_instances = request.get("instances", [])
+            if not isinstance(raw_instances, list) or len(raw_instances) > 128:
+                raise SkillError("Invalid environment instance list")
+            data = manager.inventory(ctx, sources, instances=tuple(self.instance(value) for value in raw_instances),
+                                     environ={} if self.demo else None)
             return {**data, "home": str(ctx.home), "scope": ctx.scope,
                     "project": str(ctx.project) if ctx.project else "", "demo": self.demo,
                     "targets": {tool: str(ctx.target(tool)) for tool in TOOLS}}
@@ -130,33 +134,77 @@ class Bridge:
         if action != "preview":
             raise SkillError("Unknown action")
         operation = text(request.get("operation"), "operation", limit=40)
+        v2_operations = {"initialize", "migrate", "register", "attach", "detach", "recheck", "forget", "legacy-cleanup", "legacy-restore"}
+        if operation in v2_operations:
+            if any(key in request for key in ("all", "only", "bulk", "intent", "tools", "names", "alias")):
+                raise SkillError("Use explicit sourceIds/environmentIds; strict activation and bulk modes are unavailable")
+            source_ids = strings(request.get("sourceIds", []), "source IDs")
+            environment_ids = strings(request.get("environmentIds", []), "environment IDs", limit=128)
+            raw_instances = request.get("instances", [])
+            if not isinstance(raw_instances, list) or len(raw_instances) > 128:
+                raise SkillError("Invalid environment instance list")
+            instances = tuple(self.instance(value) for value in raw_instances)
+            if operation == "initialize":
+                plan = catalog.initialize(ctx)
+            elif operation == "migrate":
+                plan = catalog.migrate(ctx)
+            elif operation == "register":
+                plan = catalog.register(ctx, [self.path(item) for item in strings(request.get("paths", []), "paths")],
+                                        environment_ids if "environmentIds" in request else None, instances=instances, environ={} if self.demo else None)
+            elif operation == "attach":
+                plan = catalog.attach(ctx, source_ids, environment_ids, instances=instances, environ={} if self.demo else None)
+            elif operation == "detach":
+                plan = catalog.detach(ctx, source_ids, environment_ids)
+            elif operation == "recheck":
+                plan = catalog.recheck(ctx, source_ids, environ={} if self.demo else None)
+            elif operation == "forget":
+                plan = catalog.forget(ctx, source_ids, environ={} if self.demo else None)
+            elif operation == "legacy-cleanup":
+                if catalog.schema(ctx) == 1:
+                    raise SkillError("Use the dedicated v1 legacy-remove action or migrate first")
+                plan = catalog.legacy_cleanup(ctx, source_ids)
+            else:
+                plan = catalog.legacy_restore(ctx, text(request.get("operationId"), "operation ID", limit=128))
+            return self.confirm(plan)
+        if operation == "share" and text(request.get("alias"), "alias", limit=64):
+            raise SkillError("Aliases are not supported: source-ID linking preserves declared names and content")
+        if operation == "disable" and request.get("tool") == "cursor":
+            raise SkillError("Cursor independent disable is unavailable; use source-ID detach only for link maintenance")
+        version = catalog.schema(ctx)
+        if operation not in ("recover", "create", "legacy-remove", "legacy-enable"):
+            raise SkillError("Use explicit initialize/migrate, then source-ID register/attach/detach/recheck/forget operations; old name-based mutation is unavailable")
+        if version == 2 and operation not in ("recover", "create"):
+            raise SkillError("Schema v2 requires source-ID legacy-cleanup or legacy-restore")
         names = strings(request.get("names", []), "names")
         tools = strings(request.get("tools", list(TOOLS)), "tools", limit=5)
         if not tools or not set(tools).issubset(TOOLS):
             raise SkillError("Select one or more supported tools")
-        if operation == "share":
-            paths = [self.path(item) for item in strings(request.get("paths", []), "paths")]
-            alias = text(request.get("alias"), "alias", limit=64) or None
-            plan = manager.share(ctx, paths, tools, alias)
-        elif operation == "sync":
-            plan = manager.sync(ctx, names, tools)
-        elif operation == "update":
-            plan = manager.update(ctx, names)
-        elif operation == "remove":
+        if operation == "legacy-remove":
             plan = manager.remove(ctx, names)
         elif operation == "create":
             plan = manager.create(ctx, self.path(request.get("path")), text(request.get("name"), "name", limit=64),
                                   text(request.get("description"), "description", limit=1024))
-        elif operation == "disable":
-            plan = policy.disable(ctx, text(request.get("tool"), "tool", limit=30), names)
-        elif operation == "enable":
+        elif operation == "legacy-enable":
             plan = policy.enable(ctx, text(request.get("operationId"), "operation ID", limit=128))
         elif operation == "recover":
             plan = recovery_plan(ctx)
         else:
             raise SkillError("Unknown operation")
+        return self.confirm(plan, recover_operation=operation == "recover")
+
+    def instance(self, value):
+        spec = catalog.spec_from_dict(value)
+        if self.demo:
+            for path in (spec.config_root, spec.executable, spec.policy_store, *spec.skill_roots, *spec.config_files):
+                if path is not None:
+                    self.path(str(path))
+        return spec
+
+    def confirm(self, plan, *, recover_operation=False):
+        if self.demo and any(not change.path.resolve(strict=False).is_relative_to(self.base.home) for change in plan.changes):
+            raise SkillError("Demo mode cannot change paths outside its temporary home")
         token = secrets.token_urlsafe(32)
-        self.pending = {"token": token, "created": self.clock(), "plan": plan, "recover": operation == "recover"}
+        self.pending = {"token": token, "created": self.clock(), "plan": plan, "recover": recover_operation}
         return {"preview": plan.preview(), "token": token, "expiresIn": PLAN_TTL, "demo": self.demo}
 
 

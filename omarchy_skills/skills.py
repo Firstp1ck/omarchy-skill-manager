@@ -10,7 +10,7 @@ import yaml
 
 from . import jsonc
 from .codex_plugins import plugin_skill_roots
-from .common import Context, MAX_DEPTH, MAX_FILES, SkillError, digest, file_node, read_bytes, snapshot, symlink_node
+from .common import Context, MAX_BYTES, MAX_DEPTH, MAX_FILES, SkillError, digest, file_node, read_bytes, snapshot, symlink_node
 
 NAME = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 
@@ -279,22 +279,31 @@ def roots(ctx: Context, extra: list[Path], warnings: list[str]) -> list[Root]:
     return result
 
 
-def discover(ctx: Context, extra: list[Path] | None = None) -> Inventory:
+def discover(ctx: Context, extra: list[Path] | None = None, *, registry=None) -> Inventory:
     result = Inventory()
     found: dict[str, dict] = {}
     visited_roots = set()
-    for root in roots(ctx, extra or [], result.warnings):
+    aggregate_count, aggregate_bytes = 0, 0
+    inputs = roots(ctx, extra or [], result.warnings)
+    if registry is not None:
+        for environment in registry.configured_local:
+            for candidate in environment.roots:
+                inputs.append(Root(candidate.evidence.path, (environment.spec.instance_id,), candidate.scope.value,
+                                   "environment registry: " + environment.spec.instance_id,
+                                   environment.spec.client.value in ("pi", "omp")))
+            result.warnings.extend(environment.warnings)
+        result.warnings.append("Registry roots and installed versions are discovery observations; native precedence and runtime loading remain unverified.")
+    for root in inputs:
         key = (str(root.path), root.tools, root.scope, root.source)
         if key in visited_roots:
             continue
         visited_roots.add(key)
-        count = 0
         seen: set[Path] = set()
 
         def visit(path: Path, depth: int):
-            nonlocal count
-            count += 1
-            if count > MAX_FILES or depth > MAX_DEPTH:
+            nonlocal aggregate_count
+            aggregate_count += 1
+            if aggregate_count > MAX_FILES or depth > MAX_DEPTH:
                 raise SkillError(f"Scan limit reached at {path}; choose a narrower collection folder in Scope & sources")
             try:
                 real = path.resolve(strict=True)
@@ -315,16 +324,20 @@ def discover(ctx: Context, extra: list[Path] | None = None) -> Inventory:
                     if child.is_dir() or child.is_symlink():
                         visit(child, depth + 1)
                     elif child.suffix == ".md" and root.root_markdown:
-                        info = validate(child)
-                        if not info["errors"]:
-                            add(child)
+                        add(child, valid_only=True)
             elif path.suffix == ".md":
                 add(path)
 
-        def add(path: Path):
-            real = str(path.resolve())
+        def add(path: Path, *, valid_only=False):
+            nonlocal aggregate_bytes
+            real = str(path.parent.resolve() / path.name) if path.name == "SKILL.md" else str(path.resolve())
             if real not in found:
+                aggregate_bytes += path.stat().st_size
+                if aggregate_bytes > MAX_BYTES:
+                    raise SkillError("Aggregate skill metadata byte limit reached; choose narrower roots")
                 info = validate(path)
+                if valid_only and info["errors"]:
+                    return
                 found[real] = {**info, "id": digest({"path": real})[:12], "tools": [], "locations": [],
                                "runtime_status": "not verified"}
             item = found[real]

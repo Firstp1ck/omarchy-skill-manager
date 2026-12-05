@@ -18,9 +18,18 @@ class BridgeTests(Sandbox):
         self.now = 0.0
         self.bridge = Bridge(self.ctx, clock=lambda: self.now)
         self.addCleanup(self.bridge.close)
+        self.initialize()
+        self.initial_snapshot = snapshot(self.home, links=True)
+
+    def initialize(self, project=None):
+        preview = self.bridge.handle({"action": "preview", "operation": "initialize", **({"project": project} if project else {})})
+        self.bridge.handle({"action": "apply", "token": preview["token"]})
 
     def preview(self, **values):
-        return self.bridge.handle({"action": "preview", "operation": "share", "paths": [str(self.source)], "tools": list(TOOLS), **values})
+        tools = values.pop("tools", list(TOOLS))
+        return self.bridge.handle({"action": "preview", "operation": "register", "paths": [str(self.source)],
+                                   "environmentIds": tools,
+                                   "instances": [{"instance_id": tool, "client": tool, "scope": "project" if values.get("project") else "user"} for tool in tools], **values})
 
     def test_preview_is_read_only_apply_is_explicit(self):
         before = snapshot(self.home)
@@ -42,14 +51,14 @@ class BridgeTests(Sandbox):
         self.preview()
         with self.assertRaises(SkillError):
             self.bridge.handle({"action": "apply", "token": "invented"})
-        self.assertFalse(self.ctx.state.exists())
+        self.assertEqual(snapshot(self.home, links=True), self.initial_snapshot)
 
     def test_cancel_invalidates_preview(self):
         result = self.preview()
         self.bridge.handle({"action": "cancel"})
         with self.assertRaises(SkillError):
             self.bridge.handle({"action": "apply", "token": result["token"]})
-        self.assertFalse(self.ctx.state.exists())
+        self.assertEqual(snapshot(self.home, links=True), self.initial_snapshot)
 
     def test_expired_token_is_refused(self):
         result = self.preview()
@@ -78,6 +87,7 @@ class BridgeTests(Sandbox):
     def test_context_switch_isolated(self):
         project = self.home / "project"
         project.mkdir()
+        self.initialize(str(project))
         result = self.preview(project=str(project))
         self.bridge.handle({"action": "apply", "token": result["token"]})
         self.assertTrue((project / ".cursor/skills/demo/SKILL.md").exists())
@@ -88,8 +98,13 @@ class BridgeTests(Sandbox):
         preview = self.bridge.handle({"action": "preview", "operation": "create", "name": "new-skill", "path": str(folder), "description": "A new test skill"})
         self.bridge.handle({"action": "apply", "token": preview["token"]})
         self.assertFalse(self.bridge.handle({"action": "validate", "path": str(folder)})["validation"]["errors"])
-        for operation, extra in (("share", {"paths": [str(folder)]}), ("sync", {}), ("update", {}), ("remove", {})):
-            result = self.bridge.handle({"action": "preview", "operation": operation, "names": ["new-skill"], **extra})
+        result = self.bridge.handle({"action": "preview", "operation": "register", "paths": [str(folder)],
+                                     "environmentIds": ["cursor"], "instances": [{"instance_id": "cursor", "client": "cursor"}]})
+        self.bridge.handle({"action": "apply", "token": result["token"]})
+        source_id = self.bridge.handle({"action": "list"})["library"][0]["source_id"]
+        for operation, extra in (("attach", {"environmentIds": ["cursor"]}), ("recheck", {}),
+                                 ("detach", {"environmentIds": ["cursor"]}), ("forget", {})):
+            result = self.bridge.handle({"action": "preview", "operation": operation, "sourceIds": [source_id], **extra})
             self.bridge.handle({"action": "apply", "token": result["token"]})
         self.assertTrue(folder.exists())
 
@@ -107,6 +122,7 @@ class BridgeTests(Sandbox):
     def test_preview_scope_and_path_changes_are_not_skill_counts(self):
         project = self.home / "project"
         project.mkdir()
+        self.initialize(str(project))
         before = snapshot(self.home)
         result = self.preview(project=str(project), tools=["cursor"])["preview"]
         self.assertEqual(result["scope"], "project")
@@ -127,7 +143,7 @@ class BridgeTests(Sandbox):
         row = self.bridge.handle({"action": "list"})["library"][0]
         self.assertEqual(row["integrity"], "linked")
         self.assertEqual(row["owned_targets"], [])
-        removal = self.bridge.handle({"action": "preview", "operation": "remove", "names": ["demo"]})
+        removal = self.bridge.handle({"action": "preview", "operation": "forget", "sourceIds": [row["source_id"]]})
         self.bridge.handle({"action": "apply", "token": removal["token"]})
         self.assertTrue(target.is_symlink())
         self.assertTrue(self.source.is_dir())
@@ -141,7 +157,8 @@ class BridgeTests(Sandbox):
         self.assertEqual((target / "SKILL.md").read_bytes(), source_file.read_bytes())
         target.unlink()
         before = snapshot(self.home, links=True)
-        repair = self.bridge.handle({"action": "preview", "operation": "update", "names": ["demo"]})
+        source_id = self.bridge.handle({"action": "list"})["library"][0]["source_id"]
+        repair = self.bridge.handle({"action": "preview", "operation": "recheck", "sourceIds": [source_id]})
         self.assertEqual(snapshot(self.home, links=True), before)
         self.assertTrue(any(change["action"] == "link" and change["path"] == str(target)
                             for change in repair["preview"]["changes"]))
@@ -186,9 +203,12 @@ class BridgeTests(Sandbox):
         self.assertEqual(len(listing["skills"]), 5)
         with self.assertRaises(SkillError):
             demo.handle({"action": "list", "sources": [str(self.home)]})
-        result = demo.handle({"action": "preview", "operation": "share", "paths": [item["path"] for item in listing["skills"]]})
+        initialization = demo.handle({"action": "preview", "operation": "initialize"})
+        demo.handle({"action": "apply", "token": initialization["token"]})
+        result = demo.handle({"action": "preview", "operation": "register", "paths": [item["path"] for item in listing["skills"]],
+                              "environmentIds": ["cursor"], "instances": [{"instance_id": "cursor", "client": "cursor"}]})
         demo.handle({"action": "apply", "token": result["token"]})
-        self.assertFalse(self.ctx.state.exists())
+        self.assertEqual(snapshot(self.home, links=True), self.initial_snapshot)
 
     def test_backend_termination_cleans_demo_state(self):
         helper = Path(__file__).resolve().parents[1] / "bin/skill-manager-backend"

@@ -19,6 +19,13 @@ def state(ctx: Context) -> dict:
         return {"version": 1, "skills": {}, "policies": []}
     try:
         data = json.loads(node_bytes(node))
+    except (ValueError, TypeError) as exc:
+        raise SkillError("Invalid catalog state; do not reset it while managed entries exist") from exc
+    return validate_legacy(data)
+
+
+def validate_legacy(data: dict) -> dict:
+    try:
         if data["version"] != 1 or not isinstance(data["skills"], dict) or not isinstance(data["policies"], list):
             raise ValueError("unknown schema")
         for name, record in data["skills"].items():
@@ -333,7 +340,7 @@ def create(ctx: Context, destination: Path, name: str, description: str) -> Plan
     return plan
 
 
-def inventory(ctx: Context, sources: list[Path] | None = None) -> dict:
+def _legacy_inventory(ctx: Context, sources: list[Path] | None = None) -> dict:
     result = discover(ctx, sources).as_dict()
     data = state(ctx)
     result["library"] = []
@@ -398,4 +405,23 @@ def inventory(ctx: Context, sources: list[Path] | None = None) -> dict:
                     row["link_integrity"] = status
                 row["warnings"] = list(dict.fromkeys([*row["warnings"], *warnings]))
     result["policy_operations"] = [{"id": p["id"], "tool": p["tool"], "names": p["names"]} for p in data["policies"]]
+    return result
+
+
+def inventory(ctx: Context, sources: list[Path] | None = None, *, instances=(), environ=None) -> dict:
+    from . import catalog, storage
+    result = catalog.inventory(ctx, sources, instances=instances, environ=environ)
+    status = getattr(storage, "recovery_status", None)
+    if status is not None:
+        result["recovery"] = status(ctx)
+    else:
+        try:
+            pending = storage._pending(ctx)
+        except (SkillError, OSError, ValueError, TypeError, AttributeError):
+            result["recovery"] = {"status": "unreadable", "pending": None, "writes_blocked": True}
+            result["readOnly"] = True
+            return result
+        result["recovery"] = {"pending": pending is not None, "writes_blocked": pending is not None,
+                              "status": pending["status"] if pending else "clear"}
+    result["readOnly"] = result["readOnly"] or result["recovery"]["writes_blocked"]
     return result
