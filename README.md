@@ -1,22 +1,25 @@
 # Skill Manager
 
-Link your unchanged local skills across Pi, OpenCode, Claude Code, Cursor, and Codex CLI from a desktop window on Arch Linux or an Omarchy panel.
+Discover local Agent Skills, share unchanged originals across coding environments, and manage supported native settings from an Arch desktop window or Omarchy panel.
 
 ## Main Window
 
 ![Skill Manager with sidebar navigation and a wide list of sample skills](preview.png)
 
-Actual 0.5.3 Quickshell UI with isolated sample skills, styled to match Omarchy Keybindings.
+Omarchy panel with isolated sample skills. The ordinary desktop app uses the same shared views.
 
 ## What you can do
 
 - Find skills in standard locations, installed Pi packages, enabled local Codex plugins, or another local folder.
-- Link selected skills to any of the five coding tools without copying their contents.
+- Discover environment-specific locations for Pi, OMP, Codex, Claude Code, Gemini CLI, Cursor, OpenCode, Antigravity and supported T3 provider roots.
+- Register one original, then link it to one or several selected local environments without copying its contents.
 - Keep original names, instructions, scripts, references, and permissions unchanged.
 - Review potential compatibility problems before confirming links.
-- Maintain a user-wide or project catalog, recheck sources, and unlink managed entries without deleting originals.
+- Set supported native On, Off or Inherit intent for selected skills and environments, with exact batch previews.
+- Maintain a user-wide or project catalog, detach selected bindings, recheck links and retire catalog records without deleting originals.
+- Inspect interrupted operations, explicitly preserve conflicting external edits and prepare a guarded downgrade to saved v1 state.
 
-Skill Manager is GUI-only. Cursor disabling remains excluded; linking, not enforcing isolation, is the main purpose.
+Skill Manager is GUI-only. Native controls depend on the installed client version, scope and policy. Shared roots and account-only surfaces can prevent independent controls; a batch containing an unsupported cell refuses before writes. Full parity across every app and account is not established.
 
 ## Before you link
 
@@ -24,7 +27,7 @@ Skill Manager is GUI-only. Cursor disabling remains excluded; linking, not enfor
 
 A shared format is not a guarantee of equivalent behavior. Skills can reference harness-specific tools, metadata, runtimes, services, or credentials. The app warns about potential issues; it does not translate instructions, rewrite frontmatter, install integrations, or claim verified compatibility.
 
-The plugin runs unsandboxed with your user permissions. It does not execute skill scripts, contact a server, install packages, elevate privileges, or change project trust. Shared discovery roots may expose a skill to tools you did not explicitly select.
+The app runs unsandboxed with your user permissions. It does not execute skill scripts, install packages, elevate privileges or change project trust. Explicit native version inspection runs a supported installed client with `--version` in an isolated temporary home; scans and ordinary previews do not execute clients. Shared discovery roots may expose a skill to tools you did not explicitly select.
 
 ## Requirements
 
@@ -66,11 +69,12 @@ No Setup menu entry is needed. The app uses standard harness paths and does not 
 
 ## Link your first skill
 
-1. Browse **All skills**. Search accepts skill names, descriptions, tool labels such as `codex`, and source paths. Use **Scope & sources** to select a project or scan a collection folder.
-2. Select skill rows and choose **Link selected…**.
-3. Choose the coding tools, then **Review changes**.
-4. Check each link's destination, original target, and compatibility warnings. Choose **Apply changes** or **Cancel**.
-5. Start fresh coding-tool sessions and verify their skill lists.
+1. Review **Preview initialization…** for a new catalog, or **Preview migration…** for existing v1 state. Scanning works before either approval and changes nothing.
+2. Browse **All skills**. Search accepts skill names, descriptions, tool labels such as `codex`, and source paths. Use **Scope & sources** to select a project or scan a collection folder.
+3. Select skill rows and choose **Link selected…**, or use **Add to catalog…** to retain sources without deploying them.
+4. Choose the local environments, then **Review changes**.
+5. Check each link's destination, original target and compatibility warnings. Choose **Apply changes** or **Cancel**.
+6. Start fresh coding-tool sessions and verify their skill lists.
 
 Use **Link from path…** for one original skill folder or Markdown file. To browse a collection, enter its folder in **Scope & sources** and choose **Use scope and scan**; scanning does not create links. Use **+ New skill** to create a new original template. **Details…**, or Enter on a focused row, shows full descriptions and warnings.
 
@@ -92,9 +96,21 @@ A preview writes nothing. Confirmation applies that exact guarded plan. Symlinke
 
 ![Catalog view with managed source links and contextual recheck and unlink actions](images/library.png)
 
-Select entries in **Library** to reveal **Recheck links…**, **Unlink…**, and **Link to tools…**. Source content edits already propagate through links; rechecking previews validation updates and repairs for missing managed links. **Rescan** only refreshes the list. The Library is a source catalog, not a list of enabled skills.
+Select entries in **Library** to reveal **Recheck links…**, **Unlink…**, **Forget…**, **Link to environments…** and **Native activation…**. Unlink detaches selected bindings and keeps the source record; a shared physical link remains while another binding needs it. Forget requires owned links and native restrictions to be released first. Source content edits already propagate through links; rechecking previews validation updates and eligible repairs. **Rescan** only refreshes the list.
 
 Standalone Markdown is exposed using a small directory containing symlinks only, including `SKILL.md` pointing to the unchanged original file. No alias definition or rewritten skill body is generated.
+
+### Configure supported native intent
+
+In **Library**, select one or several sources and choose **Native activation…**. Choose On, Off or Inherit and the selected environments. **All configured local** captures the current local set. **Only selected · others off** requests On for the chosen environments and Off for every other configured local cell; one unsupported cell blocks that entire request.
+
+On can add links and release this manager's owned exclusions. Off retains originals and links while configuring supported native exclusions. Inherit releases this scope's owned settings and bindings; external restrictions remain. Project operations never edit user-scope settings. Pi project filters cannot disable inherited user skills, and link repair cannot create a path that bypasses saved native Off.
+
+The preview separates saved intent, native configuration, link exposure and runtime verification. **Inspect native versions…** is a separate explicit action where installed-package evidence is insufficient. A saved setting or observed version does not establish live adoption: use a fresh session or the client's documented reload, then verify actual loading and invocation. Cursor, consumer/account apps, unresolved T3 profiles and unsupported client versions remain capability-gated. Pi/OMP runtime-profile writer integration is still in progress.
+
+### Recover without overwriting external edits
+
+Open **Recovery & legacy** when startup reports a pending operation. Strict recovery restores only unchanged recorded paths. **Review recovery conflicts…** requires an explicit preservation choice for every conflicting path and a new approved preview. Original recovery evidence remains in private state. **Prepare downgrade to 0.5.3…** is available only when the retained v1 state and resources can be restored safely; it does not install an older application.
 
 ## Existing copies
 

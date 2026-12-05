@@ -22,17 +22,18 @@ No Setup menu entry is needed. A desktop entry can use the same host action with
 
 ## Linking workflow
 
-1. In **All skills**, select one or more original skills. Use **Scope & sources** for additional collection folders or project scope.
-2. Choose **Link selected…**, or **Link from path…** for one original skill folder or Markdown file.
-3. Select the destination tools and choose **Review changes**.
-4. Read the original source targets, native destination paths, and compatibility warnings.
-5. Choose **Apply changes** or **Cancel**. Start fresh coding-tool sessions and verify their skill lists.
+1. Approve catalog initialization or metadata-only v1 migration when the startup banner requests it. Inspection remains available before approval and while recovery blocks writes.
+2. In **All skills**, select one or more original skills. Use **Scope & sources** for additional collection folders or project scope.
+3. Choose **Link selected…**, or **Link from path…** for one original skill folder or Markdown file. **Add to catalog…** retains selected sources without deploying them.
+4. Select the destination environments and choose **Review changes**.
+5. Read the original source targets, physical destination paths and other potential readers.
+6. Choose **Apply changes** or **Cancel**. Start fresh coding-tool sessions and verify their skill lists.
 
 Original names are preserved. Aliases that would change a declared name are rejected rather than rewritten. Different original sources with the same name cannot occupy one destination simultaneously; choose one, use separate project scopes, or explicitly author a distinct skill yourself.
 
-The sidebar keeps browsing separate from Scope & sources, Validate, and Restrictions. **Select results** selects valid search results, and editing the search clears selection. A zero-result search is distinct from an empty catalog. **+ New skill** creates a new editable original template; this authoring action is distinct from linking existing content. Enter on a focused row opens Details; Space selects it. Escape cancels an idle preview/form or closes the main view. A close requested while work is busy waits for its response.
+The sidebar keeps browsing separate from Scope & sources, Validate, and Recovery & legacy. **Select results** selects valid search results, and editing the search clears selection. A zero-result search is distinct from an empty catalog. **+ New skill** creates a new editable original template; this authoring action is distinct from linking existing content. Enter on a focused row opens Details; Space selects it. Escape cancels an idle preview/form or closes the main view. A close requested while work is busy waits for its response.
 
-Preview shows the selected project and planned path changes, not a skill count. **Links to** identifies a symlink target; standalone entries can target a manager-owned adapter rather than the original directory. A preview with no changes disables Apply; use Cancel to return. Validation success means local checks passed, not tested runtime compatibility.
+Preview shows the selected project and planned path changes, not a skill count. **Links to** identifies a symlink target; standalone entries can target a manager-owned adapter rather than the original directory. An ordinary preview with no changes disables Apply; a server-ready recovery finalization can require approval even when no destination needs restoring. Validation success means local checks passed, not tested runtime compatibility.
 
 ## What is linked
 
@@ -71,16 +72,21 @@ User-wide scope is the default. In **Scope & sources**, choose a project directo
 | Tool | User-wide native root | Project native root |
 | --- | --- | --- |
 | Pi | `~/.pi/agent/skills/` | `.pi/skills/` |
+| OMP | `~/.omp/agent/skills/` | `.omp/skills/` |
 | OpenCode | `~/.config/opencode/skills/` | `.opencode/skills/` |
 | Claude Code | `~/.claude/skills/` | `.claude/skills/` |
 | Cursor | `~/.cursor/skills/` | `.cursor/skills/` |
 | Codex CLI | `~/.agents/skills/` | `.agents/skills/` |
+| Gemini CLI | `~/.gemini/skills/` | `.gemini/skills/` |
+| Antigravity App / CLI / IDE | `~/.gemini/config/skills/` | `.agents/skills/` |
 
 The app uses these standard locations, not a hardcoded `.dotfiles` directory. It respects `XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `PI_CODING_AGENT_DIR`, and `CODEX_HOME` where applicable. Codex's current user skill root remains `~/.agents/skills`; CODEX_HOME affects its configuration and legacy/system source locations.
 
 Existing configuration-directory links are preserved. Their routes must remain inside your home for user scope, or inside the selected project for project scope, and use user-owned directories without group/other write access. Broken, unowned, cyclic or out-of-scope root routes are refused. The preview displays the captured physical destination as well as the link's source target. Root identities are rechecked before and during apply; a retargeted root cannot redirect the planned write.
 
-`.agents/skills` is also discovered by Pi, OpenCode and Cursor; Claude's roots are also discovered by OpenCode and Cursor. Selecting a destination is not a guarantee of isolation from other readers.
+These are default destinations, not a complete precedence table. The environment registry also observes compatibility, ancestor, package and provider roots. Antigravity products retain separate identities despite their shared destination. T3 uses its provider's public roots; there is no invented `.t3/skills` directory. ChatGPT, Claude account/Cowork and Gemini consumer surfaces have separate capability entries; local links do not install account skills.
+
+`.agents/skills` and Claude compatibility roots can have several readers. Selecting a destination is not a guarantee of isolation from other environments.
 
 ## Ownership and conflicts
 
@@ -102,30 +108,42 @@ Warning badges identify targets that need attention. A failed target does not hi
 
 | Action | Meaning |
 | --- | --- |
-| Link to tools… | Add links to more selected tools, or repair missing managed links |
+| Link to environments… | Add links to selected local environments, or repair eligible missing managed links |
 | Recheck links… | Revalidate current source content, refresh status, and review repairs or standalone adapter changes |
-| Unlink… | Remove matching managed links and their catalog entry, preserving source and unowned entries |
+| Unlink… | Detach selected bindings; remove a physical link only after its last binding detaches, retaining the source catalog record |
+| Forget… | Retire a record after owned deployments and native restrictions have been released; never delete its original |
+| Native activation… | Preview supported On, Off or Inherit intent for selected source/environment cells |
 | Details… | Read source path, status and compatibility warnings |
 
 `Linked` means tracked links are intact at the last check, not that execution in every client was verified. An otherwise intact catalog entry with no tracked targets shows `No managed links`; existing equivalent links may have been borrowed read-only. Source changes and attention states still take priority. `Found for` on discovery rows identifies tool locations, not enablement. **Rescan** refreshes inventory without applying repairs. `Source changed` means the live source differs from its last validation fingerprint. `Needs attention` can indicate a missing/invalid source or modified/missing link.
 
 ## Legacy copies
 
-Old copied records are labeled **legacy copies**. They are not converted automatically. Link and recheck actions are unavailable for such selections; **Review removal…** previews deletion with the older content-hash and physical-location safeguards. A mixed selection can remove both managed links and unchanged legacy copies; originals remain untouched. Modified copied data is not deleted.
+Old copied records are labeled **legacy copies**. They are not converted automatically. Link and recheck actions are unavailable for such selections; **Review removal…** previews deletion with the older content-hash and physical-location safeguards. Clean up legacy copies separately from detaching ordinary links. Originals remain untouched, and modified copied data is not deleted.
 
-To migrate, review and remove unchanged managed copies explicitly, then select their original source and link it. Restore associated native restrictions first. Never delete the old state directory to bypass ownership checks. Older app versions cannot manage new link records correctly; retain a matching backup when downgrading.
+To replace a legacy copy, review and remove the unchanged managed copy explicitly, then select its original source and link it. Restore associated native restrictions first. Metadata migration alone does not perform this conversion. Never delete the old state directory to bypass ownership checks. Use the guarded downgrade flow before installing an older app; restoring old metadata alone can orphan newer resources.
 
-## Native restrictions
+## Native activation and legacy restrictions
 
-**Restrictions** retains conservative native restriction and restore operations. **Preview restriction** reviews a settings change. **Preview settings restore** undoes a recorded restriction without erasing restrictions that existed before it. Cursor disabling is excluded. Pi package-filter cases, OpenCode agent overrides and certain pre-existing Codex entries are refused rather than guessed. Claude visibility controls require a supporting client version.
+Select catalog sources and choose **Native activation…**. On can attach selected sources and release manager-owned exclusions. Off configures supported native exclusions while preserving original sources and existing links. Inherit releases this scope's owned activation settings and bindings. It preserves external restrictions and inherited exposure. An ordinary link-maintenance request does not establish native On.
 
-A configuration change is not proof of runtime disable. Unknown launch overrides, plugin/enterprise settings, future projects and already-loaded instructions remain outside the guarantee. Restore recorded operations newest-first; intervening manual changes are never overwritten.
+The default subset operation changes only selected cells. **All configured local** captures the detected and retained local instances shown in the preview. **Only selected · others off** requests On for selected environments and Off for the other configured local environments. Unsupported cells, unresolved policy, shared configuration conflicts and name-wide collateral effects refuse the entire preview without a token or writes. Adding an environment later does not extend a previous snapshot automatically.
+
+Qualification checks the installed client, effective scope, configuration and known policy layers. Where package evidence is insufficient, **Inspect native versions…** explicitly runs a supported installed binary with `--version` in an isolated temporary home. This inspection is separate from scanning and previewing, and is not a sandbox for arbitrary client code. Custom launchers, unsupported versions, unresolved extension policies and account-only controls remain blocked. Project operations never edit user settings; Pi project exclusions cannot disable inherited user resources.
+
+New exclusions have per-entry ownership, so enabling A after disabling A and B preserves B, unrelated settings and pre-existing external denies. Intervening edits refuse restoration. Saved intent, read-back configuration, link exposure and runtime verification are distinct states. A configuration change cannot retract instructions already loaded; verify advertisement and explicit invocation in a fresh session or through a documented native reload.
+
+**Recovery & legacy** retains restoration of older whole-file restriction operations. Restore those operations newest-first without overwriting intervening edits. Their restoration semantics are separate from new per-skill native activation. Pi/OMP whole-profile runtime integration is still being implemented; it must not be inferred from the native controls.
 
 ## Recovery and retained data
 
-Private state lives at `$XDG_DATA_HOME/omarchy-skill-manager`, normally `~/.local/share/omarchy-skill-manager`, or `<project>/.omarchy-skills`. It includes catalog metadata, standalone adapters, policy backups and the latest transaction journal. Keep it owner-only and exclude project state from version control.
+Private state lives at `$XDG_DATA_HOME/omarchy-skill-manager`, normally `~/.local/share/omarchy-skill-manager`, or `<project>/.omarchy-skills`. It includes catalog metadata, standalone adapters, native ownership records, legacy policy backups, the current transaction journal and retained recovery evidence. Keep it owner-only and exclude project state from version control.
 
-After an interruption, use **Restrictions > Preview recovery** and review the restoration before applying it. Link snapshots record link text, not the source's contents. Recovery uses recorded physical paths and refuses intervening changes. Legacy copy cleanup can retain old copied content in its recovery journal.
+After an interruption, startup reports pending recovery and keeps inspection available while blocking normal writes. Open **Recovery & legacy**. Strict recovery restores unchanged recorded paths. **Review recovery conflicts…** lists intervening edits and requires explicit preservation choices before issuing a new ready preview. Conflicted paths remain untouched; their ownership is released or reconciled only where a consistent catalog can be proved. There is no force-clear action.
+
+Link snapshots record link text, not the source's contents. Recovery uses recorded physical paths and entry identities. Immutable reconciliation evidence survives later ordinary transactions. Directory replacement uses a recorded sibling backup and resumable progress; an unproved missing directory is not accepted as a successful restore. Legacy copy cleanup can retain old copied content in recovery data.
+
+**Prepare downgrade to 0.5.3…** previews reversal of representable v2-owned changes and restoration of the retained exact v1 metadata. Drift, unsupported ownership or resources that still depend on newer adapters block it. This maintenance action does not install an older program, and a fresh catalog without retained v1 state has no downgrade target.
 
 Do not restart, disable or remove the plugin during apply. Its own close button waits, but an external process kill or host unload can interrupt work. File/link replacement is guarded; directory-adapter replacement remains recoverable rather than globally atomic. Advisory locking does not defeat every malicious same-user filesystem race.
 
