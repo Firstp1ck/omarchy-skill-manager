@@ -29,6 +29,7 @@ class InstalledPiDiscoveryTests(NativeSandbox):
         self.install("pi")  # Qualification fixture; the client entrypoint is never run.
         self.project = self.home / "project"
         self.project.mkdir()
+        (self.project / ".git").mkdir()
         self.skills = self.ctx.pi / "skills"
         self.skills.mkdir(parents=True)
 

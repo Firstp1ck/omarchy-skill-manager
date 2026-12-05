@@ -85,6 +85,7 @@ class InstalledPiGuardTests(NativeSandbox):
         self.install("pi")  # Never executed; only the installed library proves filter behavior.
         self.project = self.home / "project"
         self.project.mkdir()
+        (self.project / ".git").mkdir()
 
     def resolve(self):
         script = """
