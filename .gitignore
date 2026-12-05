@@ -5,8 +5,9 @@ __pycache__/
 build/
 dist/
 .omarchy-skills/
-# Machine-local investigation and implementation evidence, not public source.
-plans/
+# Completed plans and machine-local investigation evidence.
+plans/archive/
+handoffs/
 artifacts/
 reports/
 .pi/
