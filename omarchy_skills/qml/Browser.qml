@@ -139,6 +139,7 @@ ColumnLayout {
                     maximumLineCount: 2
                     elide: Text.ElideRight
                 }
+                Label { theme: view.theme; Layout.fillWidth: true; visible: view.host.tab === 1 && view.host.nativeReady; text: view.host.nativeSummary(row.modelData); color: view.host.secondaryText; font.pixelSize: view.theme.font.caption; maximumLineCount: 2; elide: Text.ElideRight }
                 Label { theme: view.theme; Layout.fillWidth: true; text: "Runtime: not verified"; color: view.host.secondaryText; font.pixelSize: view.theme.font.caption }
                 Label { theme: view.theme;
                     Layout.fillWidth: true

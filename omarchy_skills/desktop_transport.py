@@ -6,6 +6,7 @@ stdin and drains the worker; it never terminates a potentially active apply.
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -16,15 +17,47 @@ MAX_RESPONSE = 32 * 1024 * 1024
 READ_CHUNK = 64 * 1024
 
 
+def native_failure_details(value):
+    """Copy only the bounded, non-authorizing native refusal contract."""
+    def environment_id(item):
+        return isinstance(item, str) and re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,127}", item)
+
+    if not isinstance(value, dict) or value.get("ready") is not False or value.get("selection") not in ("subset", "all-configured", "only"):
+        return None
+    membership, cells = value.get("configuredLocalSnapshot"), value.get("cells")
+    if not isinstance(membership, list) or len(membership) > 128 or not all(environment_id(item) for item in membership) or len(set(membership)) != len(membership):
+        return None
+    if not isinstance(cells, list) or not 0 < len(cells) <= 4096:
+        return None
+    result, seen = [], set()
+    for cell in cells:
+        if not isinstance(cell, dict):
+            return None
+        source, environment, reasons = cell.get("sourceId"), cell.get("environmentId"), cell.get("reasons")
+        if not isinstance(source, str) or not re.fullmatch(r"src_[0-9a-f]{32}", source) or not environment_id(environment):
+            return None
+        if (source, environment) in seen or cell.get("savedIntent") not in ("on", "off", "inherit") or cell.get("configured") is not False or cell.get("configuredState") != "blocked" or cell.get("runtimeVerification") != "not verified" or cell.get("freshness") != "not-applied":
+            return None
+        if not isinstance(reasons, list) or not 0 < len(reasons) <= 128 or not all(isinstance(reason, str) and 0 < len(reason) <= 4096 for reason in reasons):
+            return None
+        seen.add((source, environment))
+        result.append({"sourceId": source, "environmentId": environment, "savedIntent": cell["savedIntent"],
+            "configured": False, "configuredState": "blocked", "runtimeVerification": "not verified",
+            "freshness": "not-applied", "reasons": reasons[:]})
+    return {"ready": False, "selection": value["selection"], "configuredLocalSnapshot": membership[:], "cells": result}
+
+
 class DesktopBackend(QObject):
     completed = Signal("QVariant")
     failed = Signal(str)
     busyChanged = Signal()
+    failureDetailsChanged = Signal()
     stopped = Signal()
 
     def __init__(self, parent=None, *, demo=False, timeout_ms=60_000, command=None):
         super().__init__(parent)
         self._busy = False
+        self._failure_details = {}
         self._serial = 0
         self._queued = b""
         self._buffer = bytearray()
@@ -56,6 +89,14 @@ class DesktopBackend(QObject):
     def busy(self):
         return self._busy
 
+    @Property("QVariant", notify=failureDetailsChanged)
+    def failureDetails(self):
+        return self._failure_details
+
+    def _clear_failure_details(self):
+        self._failure_details = {}
+        self.failureDetailsChanged.emit()
+
     def _set_busy(self, value):
         if self._busy != value:
             self._busy = value
@@ -65,6 +106,7 @@ class DesktopBackend(QObject):
     def send(self, request):
         if self._busy or self._stopping or self._broken:
             return False
+        self._clear_failure_details()
         if hasattr(request, "toVariant"):
             request = request.toVariant()
         if not isinstance(request, dict):
@@ -128,6 +170,10 @@ class DesktopBackend(QObject):
         except (ValueError, UnicodeError, RecursionError):
             self._protocol_error("Invalid response from the local backend. Wait for it to stop before retrying.")
             return
+        if "error" in reply:
+            details = native_failure_details(reply.get("nativeActivation"))
+            self._failure_details = {"nativeActivation": details} if details else {}
+            self.failureDetailsChanged.emit()
         self._deadline.stop()
         self._set_busy(False)
         if "error" in reply:
@@ -183,6 +229,7 @@ class DesktopBackend(QObject):
     def reset(self):
         if self._busy or self._stopping:
             return False
+        self._clear_failure_details()
         self._resetting = True
         try:
             if self._process.state() != QProcess.ProcessState.NotRunning:

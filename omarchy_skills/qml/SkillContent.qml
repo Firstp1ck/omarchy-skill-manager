@@ -23,6 +23,19 @@ Item {
     property var inventoryData: ({ skills: [], library: [], policy_operations: [], warnings: [] })
     property var selected: ({})
     property var targetEnvironments: []
+    property var nativeSources: []
+    property string nativeSourceId: ""
+    property var nativeReturnFocus: null
+    property string nativeIntent: "off"
+    property string nativeSelection: "subset"
+    property var nativeInspection: []
+    property int nativeReviewPage: 0
+    readonly property var nativeActivation: inventoryData.nativeActivation || ({})
+    readonly property bool nativeReady: nativeActivation.operation === "native-activation"
+    readonly property bool canPreviewNative: canWrite && nativeReady && !busy && nativeSources.length > 0
+        && (nativeSelection === "all-configured" ? configuredLocal.length > 0 : targetEnvironments.length > 0)
+        && (nativeSelection !== "only" || nativeIntent === "on")
+        && nativeSources.length * (nativeSelection === "subset" ? targetEnvironments.length : configuredLocal.length) <= (nativeActivation.maxCells || 4096)
     property var instances: []
     property bool catalogOnly: false
     property string linkOperation: "attach"
@@ -89,7 +102,7 @@ Item {
         return selectedRows.map(function(row) {
             let bindings = (row.bindings || []).filter(function(binding) { return binding.environment_id === environmentId })
             return row.name + " · " + displayPath(row.source) + ": " + (bindings.length ? bindings.map(function(binding) {
-                return binding.exposure + (binding.intent === "on" ? " · link requested" : " · inherit")
+                return binding.exposure + (binding.activation === "native" ? " · saved native intent: " + binding.intent : binding.intent === "on" ? " · link requested (unqualified)" : binding.intent === "off" ? " · saved intent: off" : " · inherit")
             }).join(", ") : "no recorded binding")
         }).join("\n")
     }
@@ -101,10 +114,88 @@ Item {
     function bindingText(row) {
         return (row.bindings || []).map(function(binding) {
             let label = root.environmentName(binding.environment_id) + " · " + binding.scope + " · " + binding.exposure
-            label += binding.intent === "on" ? " · link requested" : " · inherit"
+            label += binding.activation === "native" ? " · saved native intent: " + binding.intent
+                : binding.intent === "on" ? " · link requested (unqualified)" : binding.intent === "off" ? " · saved intent: off" : " · inherit"
             if (binding.root) label += "\nLogical root: " + binding.root.logical + "\nPhysical root: " + binding.root.physical
             return label
         }).join("\n\n") || "No recorded environment bindings."
+    }
+    function sourceName(id) {
+        let row = (inventoryData.library || []).find(function(item) { return (item.source_id || item.id) === id })
+        return row ? row.name : id
+    }
+    function nativeCell(sourceId, environmentId) {
+        return (nativeActivation.cells || []).find(function(cell) { return cell.sourceId === sourceId && cell.environmentId === environmentId }) || null
+    }
+    function nativeStatus(sourceId, environmentId) {
+        let cell = nativeCell(sourceId, environmentId)
+        if (!cell) return "Saved intent: inherit · no saved binding · runtime: not verified"
+        return "Saved intent: " + cell.savedIntent + " · Native configuration: " + cell.configuredState
+            + " (" + (cell.configured ? "configured" : "not qualified as configured") + ")"
+            + "\nOwnership: " + cell.ownership + " · " + cell.freshness + " · runtime: not verified"
+            + (cell.nativeSelectors && cell.nativeSelectors.length ? "\nSelectors: " + cell.nativeSelectors.map(function(item) { return item.kind + ": " + item.value }).join("; ") : "")
+            + (cell.configPaths && cell.configPaths.length ? "\nSettings: " + cell.configPaths.join("; ") : "")
+            + (cell.reasons && cell.reasons.length ? "\n" + cell.reasons.join("; ") : "")
+    }
+    function nativeSummary(row) {
+        let cells = (nativeActivation.cells || []).filter(function(cell) { return cell.sourceId === (row.source_id || row.id) })
+        return cells.length ? "Saved native intent: " + cells.map(function(cell) { return cell.environmentId + " " + cell.savedIntent + " (" + cell.configuredState + ")" }).join("; ") : "Saved native intent: inherit · no saved bindings"
+    }
+    function nativeQualification(id) {
+        let item = (nativeActivation.qualification || []).find(function(entry) { return entry.environmentId === id })
+        return item ? item.state + " · " + item.reason : "Native qualification requires a supported backend preview."
+    }
+    function nativeExposure(sourceId, id) {
+        let row = (inventoryData.library || []).find(function(item) { return (item.source_id || item.id) === sourceId })
+        let bindings = row ? (row.bindings || []).filter(function(binding) { return binding.environment_id === id }) : []
+        return "Link presence: " + (bindings.length ? bindings.map(function(binding) { return binding.exposure }).join(", ") : "no recorded binding") + " · discovery does not establish runtime loading"
+    }
+    function revealNative(item) {
+        if (dialog !== "native" || !item.activeFocus) return
+        let flick = nativeScroll.contentItem as Flickable
+        if (!flick) return
+        let y = item.mapToItem(flick.contentItem, 0, 0).y
+        if (y < flick.contentY) flick.contentY = y
+        else if (y + item.height > flick.contentY + flick.height) flick.contentY = Math.min(flick.contentHeight - flick.height, y + item.height - flick.height)
+    }
+    function beginNative(rows, focusItem) {
+        if (busy || preview || !canWrite || !nativeReady) return
+        let sources = rows || selectedRows
+        if (!sources.length || sources.some(function(row) { return row.mode === "copy" || !/^src_[0-9a-f]{32}$/.test(row.source_id || row.id || "") })) return
+        nativeSources = sources.map(function(row) { return row.source_id || row.id })
+        nativeSourceId = nativeSources[0]
+        nativeIntent = "off"
+        nativeSelection = "subset"
+        targetEnvironments = []
+        nativeInspection = []
+        nativeReturnFocus = focusItem || null
+        if (focusItem) previewReturnFocus = focusItem
+        dialog = "native"
+        messageError = false
+    }
+    function submitNative(focusItem) {
+        if (!canPreviewNative) return
+        let value = {operation: "native-activation", sourceIds: nativeSources.slice(), intent: nativeIntent, selection: nativeSelection}
+        value.environmentIds = targetEnvironments.slice()
+        nativeReviewPage = 0
+        requestPreview(value, focusItem)
+    }
+    function inspectNative() {
+        if (busy || demo || preview || targetEnvironments.length === 0) return
+        let value = {action: "inspect-native", environmentIds: targetEnvironments.slice()}
+        if (instances.length) value.instances = instances
+        nativeInspection = []
+        token = ""
+        request(value)
+    }
+    function returnFromPreview() {
+        if (busy) return
+        if (dialog !== "native") { cancelDialog(); return }
+        preview = null
+        token = ""
+        backend.send({action: "cancel"})
+        messageError = false
+        message = "Preview cancelled. Review the native choices before requesting a new preview."
     }
     function setupCatalog() {
         requestPreview({ operation: inventoryData.initializationRequired ? "initialize" : "migrate" })
@@ -197,6 +288,8 @@ Item {
         token = ""
         dialog = ""
         selected = ({})
+        nativeInspection = []
+        nativeSources = []
         requestedSource = nextSource
         preserveNotice = keepMessage === true
         let scan = { action: "list", project: nextProject, sources: nextSource ? [nextSource] : [] }
@@ -251,6 +344,11 @@ Item {
         targetEnvironments = next
     }
     function selectConfiguredLocal() { targetEnvironments = configuredLocal.slice() }
+    function selectNativeConfigured() {
+        let next = targetEnvironments.slice()
+        for (let id of configuredLocal) if (next.indexOf(id) < 0) next.push(id)
+        targetEnvironments = next
+    }
     function submitShare() {
         if (busy || !canWrite) return
         if (!catalogOnly && targetEnvironments.length === 0) return
@@ -298,6 +396,7 @@ Item {
     }
     function cancelDialog() {
         if (busy) return
+        if (dialog === "native") previewReturnFocus = nativeReturnFocus
         let hadPreview = !!preview || token !== ""
         preview = null
         token = ""
@@ -311,7 +410,9 @@ Item {
     }
     function restoreDialogFocus() {
         Qt.callLater(function() {
-            if (root.busy || root.dialog || root.preview) return
+            if (root.busy || root.preview) return
+            if (root.dialog === "native") { nativePreviewButton.forceActiveFocus(); return }
+            if (root.dialog) return
             if (root.previewReturnFocus && root.previewReturnFocus.visible && root.previewReturnFocus.enabled) root.previewReturnFocus.forceActiveFocus()
             else if (root.tab < 2) searchField.forceActiveFocus()
         })
@@ -359,9 +460,12 @@ Item {
                 root.sourceRoot = root.requestedSource
                 if (!root.preserveNotice) root.message = "Scan complete. This scan did not change any files."
                 root.preserveNotice = false
+            } else if (result.nativeInspection) {
+                root.nativeInspection = result.nativeInspection
+                root.message = "Version inspection complete. Settings unchanged; runtime: not verified. Request a new preview to qualify native configuration."
             } else if (result.preview) {
                 root.preview = result.preview
-                root.token = result.token
+                root.token = typeof result.token === "string" ? result.token : ""
                 let choices = ({})
                 for (let conflict of (result.preview.conflicts || [])) {
                     if (conflict.disposition === "preserve-external") choices[conflict.path] = conflict.disposition
@@ -377,6 +481,7 @@ Item {
                 root.message = result.applied.status === "reconciled" ? "Recovery reconciled. Preserved paths remain outside manager ownership."
                     : result.applied.status === "rolled-back" ? "Strict recovery completed. Recorded paths restored."
                     : result.applied.status === "committed" && root.previewOperation === "prepare-downgrade" ? "Downgrade prepared for 0.5.3. The saved v1 catalog has been restored."
+                    : root.previewOperation === "native-activation" ? "Native intent saved · refresh-pending · runtime: not verified. Start a fresh session or use the documented native reload."
                     : result.applied.status === "committed" ? "Changes applied. Start fresh client sessions to verify discovery." : "No changes were needed."
                 root.refresh(true)
             } else if (result.cancelled) {
@@ -392,6 +497,11 @@ Item {
             root.message = error
             root.preview = null
             root.token = ""
+            let details = root.backend.failureDetails ? root.backend.failureDetails.nativeActivation : null
+            if (details && root.previewOperation === "native-activation" && root.dialog === "native" && !root.closing) {
+                root.nativeReviewPage = 0
+                root.preview = {title: "Native activation blocked", project: root.project, ready: false, changes: [], warnings: [], activation: details}
+            }
             if (root.closing && !root.busy) { root.closing = false; root.opened = false; root.closeRequested() }
         }
         function onBusyChanged() {
@@ -510,6 +620,7 @@ Item {
                     color: root.hasLegacySelection ? root.theme.urgent : root.secondaryText
                     font.pixelSize: root.theme.font.bodySmall
                 }
+                Label { theme: root.theme; Layout.fillWidth: true; visible: root.tab === 1 && root.selectedRows.length > 0 && !root.nativeReady; text: "Native activation requires a backend with the native activation protocol. Saved links do not establish native intent or runtime loading."; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall }
                 Label { theme: root.theme; Layout.fillWidth: true; visible: root.messageError; text: root.message; color: root.theme.urgent; font.pixelSize: root.theme.font.bodySmall; maximumLineCount: 4; elide: Text.ElideRight }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -525,6 +636,7 @@ Item {
                         Layout.fillWidth: true
                         spacing: root.theme.space(6)
                     ActionButton { theme: root.theme; text: "Details…"; visible: root.tab < 2 && root.selectedRows.length === 1; enabled: !root.busy; onClicked: root.showDetails(root.selectedRows[0]) }
+                    ActionButton { id: nativeOpener; theme: root.theme; objectName: "nativeActivation"; text: "Native activation…"; visible: root.tab === 1 && root.selectedRows.length > 0; enabled: !root.busy && root.canWrite && root.nativeReady && !root.hasLegacySelection; onClicked: root.beginNative(null, nativeOpener) }
                     ActionButton { theme: root.theme; text: "Recheck links…"; visible: root.tab === 1 && root.selectedRows.length > 0; enabled: !root.busy && root.canWrite && !root.hasLegacySelection; onClicked: root.libraryAction("recheck") }
                     ActionButton { theme: root.theme; text: "Unlink…"; visible: root.tab === 1 && root.selectedRows.length > 0 && !root.hasLegacySelection; enabled: !root.busy && root.canWrite; onClicked: root.beginShare(false, "detach") }
                     ActionButton { theme: root.theme; text: "Forget…"; danger: true; visible: root.tab === 1 && root.selectedRows.length > 0 && !root.hasLegacySelection; enabled: !root.busy && root.canWrite; onClicked: root.libraryAction("forget") }
@@ -542,6 +654,63 @@ Item {
                 spacing: root.theme.space(12)
                 visible: !!root.preview || root.dialog !== ""
                 Preview { Layout.fillWidth: true; Layout.fillHeight: true; host: root; visible: !!root.preview }
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    Layout.fillHeight: true
+                    visible: !root.preview && root.dialog === "native"
+                    RowLayout {
+                        Layout.fillWidth: true
+                        Label { theme: root.theme; Layout.fillWidth: true; text: "Native activation · " + root.nativeSources.length + (root.nativeSources.length === 1 ? " source" : " sources"); font.pixelSize: root.theme.space(24); font.bold: true }
+                        ActionButton { theme: root.theme; text: "Cancel"; enabled: !root.busy; onClicked: root.cancelDialog() }
+                    }
+                    Controls.ScrollView {
+                        id: nativeScroll
+                        objectName: "nativeScroll"
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        contentWidth: availableWidth
+                        clip: true
+                        ColumnLayout {
+                            width: parent.width
+                            spacing: root.theme.space(12)
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.scopeLabel + " · Runtime: not verified"; color: root.theme.accent }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: "Save native intent for the selected catalog sources. On may add links and release owned exclusions; off configures supported native exclusions and retains links. Inherit releases this scope's owned settings and bindings. External restrictions remain. Fresh sessions or a documented native reload are required."; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall }
+                            Dropdown {
+                                theme: root.theme; objectName: "nativeIntent"; Layout.fillWidth: true; label: "Intent"; value: root.nativeIntent
+                                options: [{value: "on", label: "On"}, {value: "off", label: "Off"}, {value: "inherit", label: "Inherit"}]
+                                enabled: !root.busy; onActiveFocusChanged: root.revealNative(this); onChanged: function(value) { root.nativeIntent = value }
+                            }
+                            Dropdown {
+                                theme: root.theme; objectName: "nativeSelection"; Layout.fillWidth: true; label: "Selection"; value: root.nativeSelection
+                                options: [{value: "subset", label: "Selected environments"}, {value: "all-configured", label: "All configured local"}, {value: "only", label: "Only selected · others off"}]
+                                enabled: !root.busy
+                                onActiveFocusChanged: root.revealNative(this)
+                                onChanged: function(value) { root.nativeSelection = value; if (value === "all-configured") root.selectNativeConfigured() }
+                            }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.nativeSelection === "only" ? "Only requires intent On. Every other configured local cell will be off; one unsupported cell blocks the whole batch." : root.nativeSelection === "all-configured" ? "The preview captures every configured local environment, including unavailable and manual entries. Previously selected entries outside that set stay selected and block the batch; return to Selected environments to remove them." : "Unselected saved intent stays unchanged. The preview discloses other readers and incidental exposure."; color: root.nativeSelection === "only" && root.nativeIntent !== "on" ? root.theme.urgent : root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: "Configured local now: " + (root.configuredLocal.join(", ") || "none"); color: root.secondaryText; font.pixelSize: root.theme.font.caption }
+                            Dropdown {
+                                theme: root.theme; objectName: "nativeSource"; Layout.fillWidth: true; visible: root.nativeSources.length > 1; label: "Show saved state for"; value: root.nativeSourceId
+                                options: root.nativeSources.map(function(id) { return {value: id, label: root.sourceName(id) + " · " + id} })
+                                enabled: !root.busy; onActiveFocusChanged: root.revealNative(this); onChanged: function(value) { root.nativeSourceId = value }
+                            }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: root.sourceName(root.nativeSourceId) + " · " + root.nativeSourceId; color: root.secondaryText; font.pixelSize: root.theme.font.caption }
+                            EnvironmentSelector { Layout.fillWidth: true; host: root; nativeMode: true; scrollView: nativeScroll }
+                            ActionButton { theme: root.theme; objectName: "inspectNative"; text: "Inspect native versions…"; onActiveFocusChanged: root.revealNative(this); enabled: !root.busy && !root.demo && root.targetEnvironments.length > 0; onClicked: root.inspectNative() }
+                            Label { theme: root.theme; Layout.fillWidth: true; text: "Inspection runs the registry-resolved clients with --version only when you press Inspect. It changes no settings and does not verify runtime loading. Inspection is unavailable in sample mode."; color: root.secondaryText; font.pixelSize: root.theme.font.caption }
+                            Repeater {
+                                model: root.nativeInspection
+                                delegate: Label {
+                                    required property var modelData
+                                    theme: root.theme; Layout.fillWidth: true; objectName: "nativeInspection-" + modelData.environmentId
+                                    text: modelData.environmentId + " · observed version " + modelData.version + "\n" + modelData.executable + "\nSettings unchanged · evidence expires after " + modelData.expiresIn + " seconds · runtime: not verified"
+                                    color: root.theme.accent; font.pixelSize: root.theme.font.bodySmall
+                                }
+                            }
+                        }
+                    }
+                    ActionButton { id: nativePreviewButton; theme: root.theme; objectName: "previewNative"; text: "Preview native changes"; primary: true; enabled: root.canPreviewNative; onClicked: root.submitNative(nativePreviewButton) }
+                }
                 ShareDialog { Layout.fillWidth: true; Layout.fillHeight: true; host: root; visible: !root.preview && (root.dialog === "share" || root.dialog === "import") }
                 ColumnLayout {
                     Layout.fillWidth: true
@@ -571,6 +740,8 @@ Item {
                             Label { theme: root.theme; Layout.fillWidth: true; text: root.detailRow ? "Provenance:\n" + root.provenanceText(root.detailRow) : ""; color: root.secondaryText }
                             Label { theme: root.theme; Layout.fillWidth: true; visible: root.tab === 1; text: root.detailRow ? "Observed exposure: " + (root.detailRow.exposure || "not verified") + " · Source kind: " + (root.detailRow.source_kind || root.detailRow.mode || "unknown") : ""; color: root.secondaryText }
                             Label { theme: root.theme; Layout.fillWidth: true; text: "Exposure: environments sharing a physical skill root can discover the same link. Removing one binding retains the link while another binding needs it. Runtime: not verified."; color: root.secondaryText }
+                            Label { theme: root.theme; Layout.fillWidth: true; visible: root.tab === 1; text: root.detailRow ? root.nativeSummary(root.detailRow) : ""; color: root.secondaryText }
+                            ActionButton { id: detailNative; theme: root.theme; objectName: "detailNativeActivation"; text: "Native activation for this skill…"; visible: root.tab === 1; enabled: !root.busy && root.canWrite && root.nativeReady && !!root.detailRow && root.detailRow.mode !== "copy"; onClicked: root.beginNative([root.detailRow], detailNative) }
                             Label { theme: root.theme; Layout.fillWidth: true; text: "Discovery is not proof of runtime enablement. Review tool-specific instructions before reuse."; color: root.secondaryText; font.pixelSize: root.theme.font.bodySmall }
                         }
                     }

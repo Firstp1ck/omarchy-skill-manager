@@ -48,7 +48,8 @@ class LayoutContractTests(unittest.TestCase):
         main = (QML / "SkillContent.qml").read_text()
         self.assertIn('!!preview && !busy && token !== "" && preview.ready !== false', main)
         self.assertIn("if (!canApprovePreview) return", main)
-        self.assertIn("host.cancelDialog()", preview)
+        self.assertIn("host.returnFromPreview()", preview)
+        self.assertIn('if (dialog !== "native") { cancelDialog(); return }', main)
 
     def test_original_name_linking_has_no_alias_form(self):
         main = (QML / "SkillContent.qml").read_text()
